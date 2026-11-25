@@ -75,6 +75,11 @@
 - **Insert/overwrite source at zone.** New actions place the Source Monitor
   marked range at the timeline zone-in (insert or overwrite), with refusal when
   no timeline zone is set.
+- **Clipboard and selection refinements.** Paste now skips locked tracks and
+  re-links clip groups among the pasted copies (new ids, one undo step).
+  Source-monitor insert/overwrite refuses a locked destination track up front
+  with a clear status message. Audio pitch compensation was evaluated and
+  deferred: speed changes also change pitch, matching Kdenlive behaviour.
 - **Speed editing by dragging.** In Select mode, Ctrl+drag a clip body to retime
   its playback speed (left = faster, right = slower). The clip's in/out points
   stay fixed and its timeline span is retimed; a transient badge shows the
