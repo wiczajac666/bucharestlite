@@ -706,6 +706,111 @@ void ProjectController::setClipProxyOverrides(const nlohmann::json& j) {
     project_.extensions["clipProxyOverrides"] = j;
 }
 
+// --- Nested sequences (v2) -------------------------------------------------
+
+bool ProjectController::addNestedSequence(const bl::NestedSequence& ns) {
+    if (ns.id.empty()) return false;
+    auto seqs = bl::loadNestedSequences(project_.extensions);
+    for (const auto& s : seqs) {
+        if (s.id == ns.id) return false; // duplicate
+    }
+    const auto before = bl::loadNestedSequences(project_.extensions);
+    undoStack_.push(std::make_unique<FunctionCommand>(
+        QStringLiteral("Add nested sequence").toStdString(),
+        [this, ns] {
+            auto cur = bl::loadNestedSequences(project_.extensions);
+            cur.push_back(ns);
+            bl::storeNestedSequences(project_.extensions, cur);
+            emit projectChanged();
+        },
+        [this, before] {
+            bl::storeNestedSequences(project_.extensions, before);
+            emit projectChanged();
+        }));
+    return true;
+}
+
+bool ProjectController::removeNestedSequence(const std::string& id) {
+    if (id.empty()) return false;
+    auto seqs = bl::loadNestedSequences(project_.extensions);
+    bool found = false;
+    for (const auto& s : seqs) {
+        if (s.id == id) { found = true; break; }
+    }
+    if (!found) return false;
+    // Refuse if any clip references it.
+    // (Scan the timeline for nestedSequenceId == id.)
+    const bl::Sequence& seq = timeline_.sequence();
+    auto references = [&](const std::vector<bl::Track<bl::Clip>>& tracks) {
+        for (const auto& t : tracks)
+            for (const auto& c : t.clips())
+                if (c.nestedSequenceId && *c.nestedSequenceId == id)
+                    return true;
+        return false;
+    };
+    if (references(seq.videoTracks) || references(seq.audioTracks)) {
+        return false;
+    }
+    const auto before = bl::loadNestedSequences(project_.extensions);
+    undoStack_.push(std::make_unique<FunctionCommand>(
+        QStringLiteral("Remove nested sequence").toStdString(),
+        [this, id] {
+            auto cur = bl::loadNestedSequences(project_.extensions);
+            std::vector<bl::NestedSequence> kept;
+            for (const auto& s : cur)
+                if (s.id != id) kept.push_back(s);
+            bl::storeNestedSequences(project_.extensions, kept);
+            emit projectChanged();
+        },
+        [this, before] {
+            bl::storeNestedSequences(project_.extensions, before);
+            emit projectChanged();
+        }));
+    return true;
+}
+
+bool ProjectController::updateNestedSequence(const bl::NestedSequence& ns) {
+    if (ns.id.empty()) return false;
+    auto seqs = bl::loadNestedSequences(project_.extensions);
+    bool found = false;
+    for (const auto& s : seqs) {
+        if (s.id == ns.id) { found = true; break; }
+    }
+    if (!found) return false;
+    const auto before = bl::loadNestedSequences(project_.extensions);
+    undoStack_.push(std::make_unique<FunctionCommand>(
+        QStringLiteral("Update nested sequence").toStdString(),
+        [this, ns] {
+            auto cur = bl::loadNestedSequences(project_.extensions);
+            for (auto& s : cur)
+                if (s.id == ns.id) s = ns;
+            bl::storeNestedSequences(project_.extensions, cur);
+            emit projectChanged();
+        },
+        [this, before] {
+            bl::storeNestedSequences(project_.extensions, before);
+            emit projectChanged();
+        }));
+    return true;
+}
+
+std::optional<bl::NestedSequence> ProjectController::nestedSequence(
+    const std::string& id) const {
+    auto seqs = bl::loadNestedSequences(project_.extensions);
+    for (const auto& s : seqs) {
+        if (s.id == id) return s;
+    }
+    return std::nullopt;
+}
+
+std::vector<std::string> ProjectController::nestedSequenceIds() const {
+    auto seqs = bl::loadNestedSequences(project_.extensions);
+    std::vector<std::string> ids;
+    ids.reserve(seqs.size());
+    for (const auto& s : seqs) ids.push_back(s.id);
+    return ids;
+}
+
 void ProjectController::recomputeDirty() {
     const bool dirty = undoStack_.index() != savedIndex_;
     if (dirty != dirty_) {

@@ -1,4 +1,5 @@
 #include <bl_render/compositor.hpp>
+#include <bl_render/nested_sequence_resolver.hpp>
 
 #include <bl_render/composite_layer.hpp>
 #include <bl_render/effect.hpp>
@@ -240,6 +241,7 @@ static void blendTransition(std::vector<uint8_t>& dst, uint32_t W, uint32_t H,
 struct Compositor::Impl {
     CompositorConfig config;
     std::unique_ptr<ICompositorBackend> backend;
+    INestedSequenceResolver* resolver{nullptr};
 
     static bool isClipActive(const Clip& clip, Time t) {
         Time end = clip.timelineStart + clip.effectiveDuration();
@@ -321,7 +323,43 @@ struct Compositor::Impl {
 
                 Time sourceTime = clip.sourceTimeAt(t - clip.timelineStart);
 
-                auto frameResult = provider.getFrame(
+                Result<Frame> frameResult = Result<Frame>::err(
+                    Err::FileNotFound, "no source");
+                if (clip.nestedSequenceId && resolver) {
+                    // Nested clip: render the sub-sequence instead of a media
+                    // frame. Depth starts at 1 for the first nesting level.
+                    auto nested = resolver->renderNested(
+                        *clip.nestedSequenceId, sourceTime, outW, outH, 1);
+                    if (nested.ok()) {
+                        const auto& nr = nested.value();
+                        CompositeLayer layer;
+                        layer.width = nr.width;
+                        layer.height = nr.height;
+                        layer.linesize = nr.linesize;
+                        layer.opacity = opacity;
+                        layer.data = nr.data;
+                        applyEffectChain(layer.data, layer.width, layer.height,
+                                         layer.linesize, clip.effects);
+                        if (!clip.masks.empty()) {
+                            const auto coverage = rasteriseMasks(
+                                clip.masks, layer.width, layer.height);
+                            if (!coverage.empty()) {
+                                applyMaskCoverage(layer.data, layer.width,
+                                                  layer.height, layer.linesize,
+                                                  coverage);
+                            }
+                        }
+                        layers.push_back(std::move(layer));
+                        continue;
+                    }
+                    BL_LOG_WARN("render",
+                                "failed to render nested sequence '" +
+                                    *clip.nestedSequenceId + "': " +
+                                    nested.message());
+                    continue;
+                }
+
+                frameResult = provider.getFrame(
                     clip.source.mediaItemId, sourceTime, outW, outH);
                 if (!frameResult.ok()) {
                     BL_LOG_WARN("render",
@@ -489,6 +527,13 @@ Result<Compositor> Compositor::create(const CompositorConfig& config) {
 Result<Compositor> Compositor::create(
     const CompositorConfig& config,
     std::unique_ptr<ICompositorBackend> backend) {
+    return create(config, std::move(backend), nullptr);
+}
+
+Result<Compositor> Compositor::create(
+    const CompositorConfig& config,
+    std::unique_ptr<ICompositorBackend> backend,
+    INestedSequenceResolver* resolver) {
     if (config.outputWidth == 0 || config.outputHeight == 0) {
         return Result<Compositor>::err(Err::InvalidArgument,
                                        "output dimensions must be non-zero");
@@ -499,12 +544,17 @@ Result<Compositor> Compositor::create(
     comp.impl_->config = config;
     comp.impl_->backend =
         backend ? std::move(backend) : makeCpuCompositorBackend();
+    comp.impl_->resolver = resolver;
 
     BL_LOG_INFO("render",
                 "compositor created " + std::to_string(config.outputWidth) + "x" +
                     std::to_string(config.outputHeight) + " backend=" +
                     std::string(comp.impl_->backend->name()));
     return Result<Compositor>::ok(std::move(comp));
+}
+
+INestedSequenceResolver* Compositor::nestedResolver() const noexcept {
+    return impl_ ? impl_->resolver : nullptr;
 }
 
 Compositor::Compositor(Compositor&&) noexcept = default;

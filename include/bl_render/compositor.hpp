@@ -13,6 +13,8 @@
 
 namespace bl {
 
+class INestedSequenceResolver;
+
 class IDecodeProvider {
 public:
     virtual ~IDecodeProvider() = default;
@@ -42,6 +44,12 @@ public:
     static Result<Compositor> create(
         const CompositorConfig& config,
         std::unique_ptr<ICompositorBackend> backend);
+    // As above, with an optional nested-sequence resolver. A null resolver
+    // disables nested rendering (nested clips render transparent).
+    static Result<Compositor> create(
+        const CompositorConfig& config,
+        std::unique_ptr<ICompositorBackend> backend,
+        INestedSequenceResolver* resolver);
 
     Compositor(Compositor&&) noexcept;
     Compositor& operator=(Compositor&&) noexcept;
@@ -53,6 +61,10 @@ public:
                                          IDecodeProvider& provider);
 
     const CompositorConfig& config() const noexcept;
+
+    // Nested-sequence resolver (nullable). Exposed so callers can check
+    // whether nested rendering is available.
+    INestedSequenceResolver* nestedResolver() const noexcept;
 
     // Name of the active backend ("cpu", "opengl", ...) and whether it runs on
     // the GPU. Exposed for diagnostics and tests.

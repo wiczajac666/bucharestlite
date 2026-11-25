@@ -6,6 +6,7 @@
 #include <bl_core/undo_stack.hpp>
 #include <bl_timeline/project_template.hpp>
 #include <bl_timeline/sequence.hpp>
+#include <bl_timeline/nested_sequence.hpp>
 #include <bl_timeline/timeline.hpp>
 #include <bl_timeline/title.hpp>
 
@@ -124,6 +125,14 @@ public:
     bool updateTitle(const std::string& mediaId, const bl::TitleSpec& spec,
                      int canvasWidth, int canvasHeight,
                      const QString& displayName = QString());
+
+    // Undoable nested-sequence (sub-sequence) registry mutations. Stored under
+    // project_.extensions["sequences"] so they round-trip through save/open.
+    bool addNestedSequence(const bl::NestedSequence& ns);
+    bool removeNestedSequence(const std::string& id);
+    bool updateNestedSequence(const bl::NestedSequence& ns);
+    std::optional<bl::NestedSequence> nestedSequence(const std::string& id) const;
+    std::vector<std::string> nestedSequenceIds() const;
 
 signals:
     void projectChanged();
