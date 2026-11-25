@@ -1,3 +1,4 @@
+#include <bl_timeline/nested_sequence.hpp>
 #include <bl_timeline/timeline.hpp>
 #include <gtest/gtest.h>
 
@@ -2818,6 +2819,48 @@ TEST(SequenceTrackOpsTest, MoveWithinKind) {
     EXPECT_FALSE(seq.moveVideoTrack(1, 1)); // no-op
     EXPECT_FALSE(seq.moveVideoTrack(0, 9)); // out of range
     EXPECT_FALSE(seq.moveAudioTrack(7, 0));
+}
+
+} // namespace
+namespace {
+
+TEST(NestedSequenceJson, ClipNestedIdRoundTrips) {
+    Clip c;
+    c.id = "nested-clip";
+    c.nestedSequenceId = "subseq-1";
+    nlohmann::json j = c;
+    Clip c2 = j.get<Clip>();
+    ASSERT_TRUE(c2.nestedSequenceId.has_value());
+    EXPECT_EQ(*c2.nestedSequenceId, "subseq-1");
+
+    nlohmann::json j2 = j;
+    j2.erase("nestedSequenceId");
+    Clip c3 = j2.get<Clip>();
+    EXPECT_FALSE(c3.nestedSequenceId.has_value());
+}
+
+TEST(NestedSequenceStore, RoundTripThroughExtensions) {
+    nlohmann::json ext = nlohmann::json::object();
+    Sequence seq;
+    seq.name = "Sub";
+    seq.settings.width = 320;
+    seq.settings.height = 240;
+    NestedSequence ns;
+    ns.id = "sub-1";
+    ns.sequence = seq;
+
+    storeNestedSequences(ext, {ns});
+    ASSERT_TRUE(ext.contains("sequences"));
+    EXPECT_EQ(ext["sequences"].size(), 1u);
+
+    auto loaded = loadNestedSequences(ext);
+    ASSERT_EQ(loaded.size(), 1u);
+    EXPECT_EQ(loaded[0].id, "sub-1");
+    EXPECT_EQ(loaded[0].sequence.name, "Sub");
+    EXPECT_EQ(loaded[0].sequence.settings.width, 320);
+
+    storeNestedSequences(ext, {});
+    EXPECT_FALSE(ext.contains("sequences"));
 }
 
 } // namespace

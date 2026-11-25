@@ -302,9 +302,12 @@ implementation.
   Pre-render Entire Sequence` drive it from the UI. Safe fallback to live
   render on cache miss. Tests: `PreviewEngineTest.RenderCache*` (reuse,
   invalidation, parity). (Nested sequences and multi-cam remain design-gated.)
-- [x] **Nested sequences / containers** *(design gate → deferred to v2)* — see
-  `docs/PHASE5_DESIGN_NOTES.md`. Model hook reserved (`Clip::nestedSequenceId`,
-  empty by default); no runtime consumption in v1.
+- [x] **Nested sequences / containers** *(model foundation shipped; rendering &
+  tabbed timeline UI deferred to v2)* — `Clip::nestedSequenceId`
+  (std::optional, serialized backward-compatibly) and a `NestedSequence` store
+  (`loadNestedSequences`/`storeNestedSequences` over `ProjectData::extensions`)
+  landed with round-trip tests. Full render recursion and flatten are v2 per
+  `docs/PHASE5_DESIGN_NOTES.md`.
 - [x] **Multi-cam workflow** *(design gate → deferred to v2)* — see
   `docs/PHASE5_DESIGN_NOTES.md`. No model changes in v1.
 - [ ] **Docs:** architecture notes, user guide, explicit shipped-vs-deferred

@@ -112,6 +112,10 @@ struct Clip {
     std::optional<SubtitleStyle> subtitleStyle;
     std::vector<ClipMarker> markers;
 
+    // Nested sequence support (Phase 5b): when set, this clip renders the
+    // named sub-sequence instead of a media item. Empty by default (media clip).
+    std::optional<std::string> nestedSequenceId;
+
     Duration effectiveDuration() const noexcept;
     /// Index of the first marker at `offset`, if any.
     std::optional<size_t> findMarkerAt(const Duration& offset) const;
@@ -133,7 +137,8 @@ inline bool operator==(const Clip& a, const Clip& b) {
            a.keyframes == b.keyframes &&
            a.transitionOut == b.transitionOut &&
            a.subtitleText == b.subtitleText &&
-           a.subtitleStyle == b.subtitleStyle && a.markers == b.markers;
+           a.subtitleStyle == b.subtitleStyle && a.markers == b.markers &&
+           a.nestedSequenceId == b.nestedSequenceId;
 }
 
 void to_json(nlohmann::json& j, const Clip& c);

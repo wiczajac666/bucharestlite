@@ -274,6 +274,7 @@ void to_json(nlohmann::json& j, const Clip& c) {
     if (c.subtitleStyle) j["subtitleStyle"] = *c.subtitleStyle;
     // Optional array: old clips without markers load with an empty vector.
     if (!c.markers.empty()) j["markers"] = c.markers;
+    if (c.nestedSequenceId) j["nestedSequenceId"] = *c.nestedSequenceId;
 }
 
 void from_json(const nlohmann::json& j, Clip& c) {
@@ -322,6 +323,11 @@ void from_json(const nlohmann::json& j, Clip& c) {
     }
     if (j.contains("markers")) {
         c.markers = j.at("markers").get<std::vector<ClipMarker>>();
+    }
+    if (j.contains("nestedSequenceId")) {
+        c.nestedSequenceId = j.at("nestedSequenceId").get<std::string>();
+    } else {
+        c.nestedSequenceId.reset();
     }
 }
 

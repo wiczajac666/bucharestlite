@@ -7,6 +7,7 @@ add_library(bl_timeline STATIC
     subtitle_import.cpp
     title.cpp
     project_template.cpp
+    nested_sequence.cpp
 )
 
 target_include_directories(bl_timeline PUBLIC
