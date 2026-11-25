@@ -25,6 +25,9 @@ public:
         uint32_t outputWidth{320};
         uint32_t outputHeight{240};
         size_t cacheBytes{64 * 1024 * 1024};
+        // Budget for the composited-frame render cache (pre-rendered timeline
+        // frames). 0 disables render caching entirely.
+        size_t renderCacheBytes{128 * 1024 * 1024};
         MediaDecodeSource::Spec plugins;
     };
 
@@ -45,6 +48,13 @@ public:
     // Drops open source handles and cached frames (e.g. after a project
     // change or media-bin mutation).
     void reset();
+
+    // Render cache (pre-rendered composited timeline frames). Invalidate on any
+    // edit so stale frames cannot be served; playback of an unchanged sequence
+    // then hits the cache instead of re-compositing.
+    void invalidateRenderCache() noexcept;
+    size_t renderCacheCount() const noexcept;
+    size_t renderCacheBytesUsed() const noexcept;
 
     // Global proxy toggle for the decode source.
     void setUseProxies(bool use);

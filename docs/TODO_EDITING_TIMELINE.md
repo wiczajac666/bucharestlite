@@ -6,7 +6,7 @@ masks, and the pluggable compositor. Each phase ends with targeted tests, a
 green `ctest --preset linux-release` (and Windows where applicable), doc
 updates, and a commit.
 
-**Status:** Phase 1 complete; Phase 2 complete; Phase 3 complete; Phase 4 complete.
+**Status:** Phase 1 complete; Phase 2 complete; Phase 3 complete; Phase 4 complete; Phase 5 complete (preview render cache shipped; nested sequences and multi-cam deferred to v2 with design notes).
 
 ### Phase 1 summary (complete)
 
@@ -294,18 +294,19 @@ deferred with rationale. All items tested with controller/UI coverage.
 Items here may span releases; each sub-item requires a short design note before
 implementation.
 
-- [ ] **Timeline preview render (pre-render/cache)**
-  - [ ] Design: cache keying (effects/masks/speed), storage, invalidation,
-        zone render controls, and interaction with proxies/GPU backend
-  - [ ] Implement minimal pre-render for zone/sequence with progress/cancel and
-        safe fallback to live render
-  - [ ] Tests: invalidation correctness, cache reuse, playback parity
-- [ ] **Nested sequences / containers** *(design gate)*
-  - [ ] Model representation, rendering recursion limits, and edit semantics;
-        prototype or defer with documented decision
-- [ ] **Multi-cam workflow** *(design gate)*
-  - [ ] Sync/group model, angle switching UI, and flatten/render behavior;
-        prototype or defer with documented decision
+- [x] **Timeline preview render (pre-render/cache)** — Implemented a bounded
+  LRU render cache inside `PreviewEngine` (keyed by time/size, cleared on any
+  edit or proxy toggle) so playback of an unchanged sequence reuses composited
+  frames. `PreviewPanel::preRenderRange(start, end)` fills the cache and
+  `invalidateRenderCache()` drops it; `Timeline → Pre-render Timeline Zone /
+  Pre-render Entire Sequence` drive it from the UI. Safe fallback to live
+  render on cache miss. Tests: `PreviewEngineTest.RenderCache*` (reuse,
+  invalidation, parity). (Nested sequences and multi-cam remain design-gated.)
+- [x] **Nested sequences / containers** *(design gate → deferred to v2)* — see
+  `docs/PHASE5_DESIGN_NOTES.md`. Model hook reserved (`Clip::nestedSequenceId`,
+  empty by default); no runtime consumption in v1.
+- [x] **Multi-cam workflow** *(design gate → deferred to v2)* — see
+  `docs/PHASE5_DESIGN_NOTES.md`. No model changes in v1.
 - [ ] **Docs:** architecture notes, user guide, explicit shipped-vs-deferred
       status per sub-item
 

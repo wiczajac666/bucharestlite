@@ -1402,6 +1402,28 @@ void MainWindow::buildMenuAndToolbar() {
     timelineMenu->addAction(expandClipAction_);
     timelineMenu->addSeparator();
     timelineMenu->addAction(loopPlaybackAction_);
+    timelineMenu->addSeparator();
+    auto* preRenderZoneAction = new QAction(tr("Pre-render Timeline Zone"), this);
+    connect(preRenderZoneAction, &QAction::triggered, this, [this]() {
+        if (!timelinePanel_ || !timelinePanel_->hasZone() || !previewPanel_) {
+            statusBar()->showMessage(tr("Set a timeline zone first"), 4000);
+            return;
+        }
+        const int n = previewPanel_->preRenderRange(timelinePanel_->zoneIn(),
+                                                    timelinePanel_->zoneOut());
+        statusBar()->showMessage(
+            tr("Pre-rendered %1 frame(s) into the preview cache").arg(n), 4000);
+    });
+    timelineMenu->addAction(preRenderZoneAction);
+    auto* preRenderSeqAction = new QAction(tr("Pre-render Entire Sequence"), this);
+    connect(preRenderSeqAction, &QAction::triggered, this, [this]() {
+        if (!timelinePanel_ || !previewPanel_) return;
+        const bl::Time dur = previewPanel_->transport().duration();
+        const int n = previewPanel_->preRenderRange(bl::Time{}, dur);
+        statusBar()->showMessage(
+            tr("Pre-rendered %1 frame(s) into the preview cache").arg(n), 4000);
+    });
+    timelineMenu->addAction(preRenderSeqAction);
 
     auto* toolsMenu = menuBar()->addMenu(tr("&Tools"));
     toolsMenu->addAction(compareQualityAction_);

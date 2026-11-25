@@ -231,4 +231,64 @@ TEST(PreviewEngineTest, ProxySettingsRoundTripAndSurviveReset) {
     EXPECT_FALSE(engine.mediaProxyOverride("m1").has_value());
 }
 
+TEST(PreviewEngineTest, RenderCacheStoresAndReusesFrames) {
+    auto result = PreviewEngine::create(makeConfig(), mediaBinWithTheora());
+    ASSERT_TRUE(result.ok()) << result.message();
+    PreviewEngine engine = std::move(result.value());
+
+    auto snap = snapshotWithTheoraClip();
+    EXPECT_EQ(engine.renderCacheCount(), 0u);
+
+    auto first = engine.runAt(snap, frame(5));
+    ASSERT_TRUE(first.ok());
+    EXPECT_EQ(engine.renderCacheCount(), 1u);
+
+    auto second = engine.runAt(snap, frame(5));
+    ASSERT_TRUE(second.ok());
+    EXPECT_EQ(engine.renderCacheCount(), 1u); // no duplicate
+    EXPECT_EQ(first->data, second->data);
+
+    // A different time is a separate cache entry.
+    auto other = engine.runAt(snap, frame(11));
+    ASSERT_TRUE(other.ok());
+    EXPECT_EQ(engine.renderCacheCount(), 2u);
+}
+
+TEST(PreviewEngineTest, RenderCacheInvalidationClearsEntries) {
+    auto result = PreviewEngine::create(makeConfig(), mediaBinWithTheora());
+    ASSERT_TRUE(result.ok()) << result.message();
+    PreviewEngine engine = std::move(result.value());
+
+    auto snap = snapshotWithTheoraClip();
+    ASSERT_TRUE(engine.runAt(snap, frame(5)).ok());
+    EXPECT_EQ(engine.renderCacheCount(), 1u);
+
+    engine.invalidateRenderCache();
+    EXPECT_EQ(engine.renderCacheCount(), 0u);
+    EXPECT_EQ(engine.renderCacheBytesUsed(), 0u);
+
+    // After invalidation the frame is re-composited (cache refilled).
+    auto again = engine.runAt(snap, frame(5));
+    ASSERT_TRUE(again.ok());
+    EXPECT_EQ(engine.renderCacheCount(), 1u);
+}
+
+TEST(PreviewEngineTest, RenderCachePlaybackParity) {
+    auto result = PreviewEngine::create(makeConfig(), mediaBinWithTheora());
+    ASSERT_TRUE(result.ok()) << result.message();
+    PreviewEngine engine = std::move(result.value());
+
+    auto snap = snapshotWithTheoraClip();
+    auto cold = engine.runAt(snap, frame(3));
+    ASSERT_TRUE(cold.ok());
+
+    // Invalidate and re-render; the cached entry must match the cold one.
+    engine.invalidateRenderCache();
+    auto fresh = engine.runAt(snap, frame(3));
+    ASSERT_TRUE(fresh.ok());
+    EXPECT_EQ(cold->data, fresh->data);
+    EXPECT_EQ(cold->width, fresh->width);
+    EXPECT_EQ(cold->height, fresh->height);
+}
+
 } // namespace

@@ -202,6 +202,10 @@ PreviewPanel::PreviewPanel(ProjectController* controller,
 
     connect(controller_, &ProjectController::projectChanged, this,
             &PreviewPanel::onProjectChanged);
+    connect(controller_, &ProjectController::undoChanged, this,
+            [this]() {
+                if (engine_) engine_->invalidateRenderCache();
+            });
 
     engine_.reset();
     refresh();
@@ -321,7 +325,34 @@ void PreviewPanel::setPlayheadFromTimeline(const bl::Time& t) {
 }
 
 void PreviewPanel::onTimelineChanged() {
+    if (engine_) engine_->invalidateRenderCache();
     refresh();
+}
+
+void PreviewPanel::invalidateRenderCache() {
+    if (engine_) engine_->invalidateRenderCache();
+}
+
+int PreviewPanel::preRenderRange(bl::Time start, bl::Time end) {
+    if (!engine_ || !controller_) return 0;
+    const bl::Sequence& seq = controller_->timeline().sequence();
+    const bl::Rational fps = seq.settings.fps;
+    if (fps.toDouble() <= 0.0) return 0;
+    if (end < start) std::swap(start, end);
+    const int64_t firstFrame = static_cast<int64_t>(
+        std::llround(start.toSeconds() * fps.toDouble()));
+    const int64_t lastFrame = static_cast<int64_t>(
+        std::llround(end.toSeconds() * fps.toDouble()));
+    if (lastFrame < firstFrame) return 0;
+
+    int cached = 0;
+    bl::TimelineSnapshot snap = controller_->timeline().snapshot();
+    for (int64_t f = firstFrame; f <= lastFrame; ++f) {
+        bl::Time t = bl::Time::fromFrameAt(f, fps, {1'000'000, 1});
+        auto r = engine_->runAt(snap, t);
+        if (r.ok()) ++cached;
+    }
+    return cached;
 }
 
 void PreviewPanel::updateTimecode() {

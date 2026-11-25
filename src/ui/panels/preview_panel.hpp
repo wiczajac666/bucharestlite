@@ -123,6 +123,12 @@ public slots:
     void setMediaProxyOverride(const std::string& mediaItemId, std::optional<bool> useProxy);
     std::optional<bool> mediaProxyOverride(const std::string& mediaItemId) const;
 
+    // Preview render cache: pre-render a time range into the cache so playback
+    // of an unchanged sequence reuses composited frames instead of
+    // re-compositing. Returns the number of frames cached.
+    int preRenderRange(bl::Time start, bl::Time end);
+    void invalidateRenderCache();
+
 private slots:
     void onTimerTick();
     void onProjectChanged();
