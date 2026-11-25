@@ -209,3 +209,5 @@ tests, a green `ctest --preset linux-release`, doc updates and a commit.
   **1036/1036 green** (5 GL skips).
 
 - [x] **Phase 4 (partial) — speed editing UX** — Ctrl+drag on a clip body retimes playback speed (10%–1000%, linked A/V together, locked-track refusal, badge feedback); `ClipEditController::setSpeed` hardened against dangling `this`. 8 new `SpeedDrag*` tests; full suite **1044/1044** green (`linux-debug`).
+
+- [x] **Phase 4 — selection & clipboard refinements** — paste skips locked tracks, preserves clip groups on paste (new ids re-linked), and source-edit placement refuses locked destination tracks up front. Full suite **1044/1044** green.
