@@ -213,3 +213,5 @@ tests, a green `ctest --preset linux-release`, doc updates and a commit.
 - [x] **Phase 4 — selection & clipboard refinements** — paste skips locked tracks, preserves clip groups on paste (new ids re-linked), and source-edit placement refuses locked destination tracks up front. Full suite **1044/1044** green.
 
 - [x] **Phase 5 — preview render cache** — bounded LRU render cache in `PreviewEngine` (keyed by time/size, cleared on edits/proxy toggles); `PreviewPanel::preRenderRange` + `invalidateRenderCache`; `Timeline → Pre-render Timeline Zone / Pre-render Entire Sequence`. Tests: `PreviewEngineTest.RenderCache*` (3). Nested sequences and multi-cam deferred to v2 (design notes in `docs/PHASE5_DESIGN_NOTES.md`). Full suite green.
+
+- [x] **Phase 5b — nested sequence model foundation** — `Clip::nestedSequenceId` (optional, serialized) + `NestedSequence` store over `ProjectData::extensions` with round-trip tests. Render recursion/tabbed UI deferred to v2. Full suite green.
