@@ -80,6 +80,12 @@
   Source-monitor insert/overwrite refuses a locked destination track up front
   with a clear status message. Audio pitch compensation was evaluated and
   deferred: speed changes also change pitch, matching Kdenlive behaviour.
+- **Preview render cache.** `PreviewEngine` now keeps a bounded LRU of
+  composited timeline frames (keyed by time and output size); playback of an
+  unchanged sequence reuses them instead of re-compositing, and the cache is
+  cleared on any edit or proxy toggle. `Timeline → Pre-render Timeline Zone /
+  Pre-render Entire Sequence` fills the cache for a range with progress
+  feedback. Nested sequences and multi-cam are deferred to v2 with design notes.
 - **Speed editing by dragging.** In Select mode, Ctrl+drag a clip body to retime
   its playback speed (left = faster, right = slower). The clip's in/out points
   stay fixed and its timeline span is retimed; a transient badge shows the
