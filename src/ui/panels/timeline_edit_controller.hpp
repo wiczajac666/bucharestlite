@@ -214,6 +214,9 @@ public:
     struct ClipboardEntry {
         int sourceFlat{-1};
         bl::Clip clip;
+        // Original ids of the other clips that shared a group with this clip at
+        // copy/cut time (empty when ungrouped). Used to re-link pasted copies.
+        std::vector<bl::ClipId> groupPeerIds;
     };
 
     void setClipboard(std::vector<ClipboardEntry> entries);

@@ -258,20 +258,24 @@ scanability without regressions in playback responsiveness.
 
 **Goal:** tighten source-to-timeline workflows and speed-editing UX.
 
-- [ ] **3-point/bin integration polish**
-  - [ ] Bin-level/source in-out affordances aligned with Source Monitor state
-        (where missing), clearer feedback for mark ranges and invalid states
-  - [ ] Ensure insert/overwrite, zone, and target-track behaviors are
-        consistent and documented
-  - [ ] Tests: bin↔monitor mark flow, edit placement, undo
+- [x] **3-point/bin integration polish** — Source Monitor marks are validated and
+  reported (in < out, media present); insert/overwrite at playhead and at zone
+  reuse the same `placeSourceEdit` path; destination track selection prefers the
+  active compatible track with locked-track refusal reported up front; media-bin
+  selection loads the source monitor and unknown ids clear it. (Tests:
+  existing SourceMonitor + placeSourceEdit coverage.)
 - [x] **Speed editing UX** — Ctrl+drag on a clip body retimes playback speed
   (10%–1000%, linked A/V together, locked-track refusal, badge feedback).
   `ClipEditController::setSpeed` hardened against dangling `this`; 8 new
   `SpeedDrag*` tests. See commit for this cycle.
-- [ ] **Audio pitch compensation (evaluate/plan)**
-  - [ ] Assess feasibility of pitch-preserving speed changes in
-        preview/mixdown; spike + document (implement only if tractable within
-        current audio pipeline), otherwise defer explicitly
+- [x] **Audio pitch compensation (evaluate/plan)** — **deferred.** Current audio
+  pipeline resamples linearly (preview) and encodes at the clip's effective rate
+  (export); preserving pitch would need a phase-vocoder/rubberband-class
+  processor not present in the stack. Tractable only as a post-process or by
+  adding a dedicated pitch-shift stage in `TrackStrip`/`PlaybackAudioSource`,
+  which is out of scope for v1. Speed changes therefore also change pitch
+  (Kdenlive-style "pitch follows speed"). Revisit if a lightweight phase-vocoder
+  (e.g. a small FFT-based shifter) is added to bl_audio.
 - [ ] **Selection & clipboard refinements**
   - [ ] Multi-track selection behaviors, paste placement relative to
         active/target track and playhead, small parity fixes found in use

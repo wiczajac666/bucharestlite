@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <memory>
 #include <utility>
 
@@ -1654,9 +1655,11 @@ int TimelineEditController::pasteClips(const Time& at, int targetFlat) {
     }
 
     // A lane accepts a clip when it exposes the stream the clip carries; an
-    // A/V clip (both streams) fits either kind.
+    // A/V clip (both streams) fits either kind. Locked tracks never accept a
+    // paste (selection & clipboard refinements).
     auto accepts = [this](const Sequence& s, int flat, const Clip& c) {
         if (flat < 0 || flat >= trackCount(s)) return false;
+        if (trackAt(s, flat).locked()) return false;
         return isVideoTrack(s, flat) ? c.hasVideo : c.hasAudio;
     };
     // Prefer the clip's original lane, then `targetFlat`, then the first lane
@@ -1684,15 +1687,35 @@ int TimelineEditController::pasteClips(const Time& at, int targetFlat) {
     int placed = 0;
     const bool ok = runSequenceEdit("Paste clips", [&](Sequence& s) -> bool {
         placed = 0;
+        // Map original clip id -> pasted clip id so group links can be rebuilt.
+        std::map<bl::ClipId, bl::ClipId> idMap;
+        std::vector<std::pair<bl::ClipId, const TimelineEditController::ClipboardEntry*>>
+            pasted;
         for (const auto& e : clipboard_) {
             Clip copy = e.clip;
-            copy.id = "ui:" + std::to_string(++idSeed_);
+            const bl::ClipId newId = "ui:" + std::to_string(++idSeed_);
+            copy.id = newId;
             const Time start = at + (e.clip.timelineStart - origin);
             const int flat = findLane(s, copy, start, e.sourceFlat);
             if (flat < 0) continue; // no room; skip this clip
             copy.timelineStart = start;
             if (!mutableTrackAt(s, flat).addClip(copy)) continue;
             ++placed;
+            idMap[e.clip.id] = newId;
+            pasted.push_back({newId, &e});
+        }
+        // Reform groups among pasted clips whose originals were grouped. Only
+        // form a group when at least two peers survived the paste.
+        for (const auto& [newId, e] : pasted) {
+            std::vector<bl::ClipId> groupIds;
+            groupIds.push_back(newId);
+            for (const bl::ClipId& peer : e->groupPeerIds) {
+                auto it = idMap.find(peer);
+                if (it != idMap.end()) groupIds.push_back(it->second);
+            }
+            if (groupIds.size() >= 2) {
+                s.formGroup(groupIds);
+            }
         }
         return placed > 0;
     });

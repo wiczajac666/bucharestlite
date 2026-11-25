@@ -3512,7 +3512,13 @@ int TimelinePanel::copySelection() {
     std::vector<TimelineEditController::ClipboardEntry> entries;
     for (const auto& entry : clipItems_) {
         if (!selection_.contains(entry.first)) continue;
-        entries.push_back({entry.second->flatTrack(), entry.second->clip()});
+        TimelineEditController::ClipboardEntry ce{entry.second->flatTrack(),
+                                                 entry.second->clip(), {}};
+        for (const bl::ClipId& peer :
+             controller_->timeline().sequence().groupMembers(entry.first)) {
+            ce.groupPeerIds.push_back(peer);
+        }
+        entries.push_back(std::move(ce));
     }
     if (entries.empty()) {
         emit controller_->statusMessage(tr("Select a clip to copy"));
@@ -3531,7 +3537,14 @@ int TimelinePanel::cutSelection() {
     for (const auto& entry : clipItems_) {
         if (!selection_.contains(entry.first)) continue;
         clips.push_back({entry.second->flatTrack(), entry.first});
-        entries.push_back({entry.second->flatTrack(), entry.second->clip()});
+        TimelineEditController::ClipboardEntry ce{entry.second->flatTrack(),
+                                                 entry.second->clip(), {}};
+        // Capture group peers before the clips are removed (cut deletes them).
+        for (const bl::ClipId& peer :
+             controller_->timeline().sequence().groupMembers(entry.first)) {
+            ce.groupPeerIds.push_back(peer);
+        }
+        entries.push_back(std::move(ce));
     }
     if (clips.empty()) {
         emit controller_->statusMessage(tr("Select a clip to cut"));
@@ -4010,6 +4023,31 @@ bool TimelinePanel::placeSourceEdit(const std::string& mediaId,
     }
     if (!hasVideo && audioFlat < 0) {
         emit controller_->statusMessage(tr("No audio track to place the clip on"));
+        return false;
+    }
+    // Refuse up front when the destination track is locked, with a clear message
+    // (the editor would refuse anyway, but this keeps feedback consistent with
+    // the other placeSourceEdit refusals).
+    auto isLockedFlat = [this](int flat) {
+        const bl::Sequence& s = sequence();
+        if (flat < 0 || flat >= trackCount()) return false;
+        if (editor_.isVideoTrack(s, flat)) {
+            const int ki = editor_.kindIndex(s, flat);
+            if (ki < 0 || ki >= static_cast<int>(s.videoTracks.size()))
+                return false;
+            return s.videoTracks[static_cast<size_t>(ki)].locked();
+        }
+        const int ki = editor_.kindIndex(s, flat);
+        if (ki < 0 || ki >= static_cast<int>(s.audioTracks.size()))
+            return false;
+        return s.audioTracks[static_cast<size_t>(ki)].locked();
+    };
+    if (hasVideo && videoFlat >= 0 && isLockedFlat(videoFlat)) {
+        emit controller_->statusMessage(tr("Cannot place clip: track is locked"));
+        return false;
+    }
+    if (hasAudio && audioFlat >= 0 && isLockedFlat(audioFlat)) {
+        emit controller_->statusMessage(tr("Cannot place clip: track is locked"));
         return false;
     }
 

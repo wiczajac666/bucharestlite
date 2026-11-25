@@ -943,7 +943,7 @@ TEST(TimelineEditControllerClipboard, ClipMarkersRideAlongOnPaste) {
     c.markers.push_back(bl::ClipMarker(Duration::fromFrames(8, kFps), "cue",
                                        "note", 2));
     ASSERT_TRUE(f.timeline.addClipToVideoTrack(0, c));
-    f.editor.setClipboard({{kVideo0, *f.clip(kVideo0, "a")}});
+    f.editor.setClipboard({{kVideo0, *f.clip(kVideo0, "a"), {}}});
 
     ASSERT_EQ(f.editor.pasteClips(frames(30), kVideo0), 1);
     const auto& clips = f.timeline.sequence().videoTracks[0].clips();
@@ -1259,7 +1259,7 @@ std::vector<int64_t> startsOn(const Timeline& t, int flat) {
 TEST(TimelineEditController, pasteClipsInsertsAndIsUndoable) {
     Fixture f;
     ASSERT_TRUE(f.timeline.addClipToVideoTrack(0, makeClip("a", 0, 10)));
-    f.editor.setClipboard({{kVideo0, *f.clip(kVideo0, "a")}});
+    f.editor.setClipboard({{kVideo0, *f.clip(kVideo0, "a"), {}}});
     EXPECT_TRUE(f.editor.hasClipboard());
     EXPECT_EQ(f.editor.clipboardCount(), 1);
 
@@ -1277,8 +1277,8 @@ TEST(TimelineEditController, pastePreservesRelativeOffsets) {
     Fixture f;
     ASSERT_TRUE(f.timeline.addClipToVideoTrack(0, makeClip("a", 0, 10)));
     ASSERT_TRUE(f.timeline.addClipToVideoTrack(0, makeClip("b", 20, 10)));
-    f.editor.setClipboard({{kVideo0, *f.clip(kVideo0, "a")},
-                           {kVideo0, *f.clip(kVideo0, "b")}});
+    f.editor.setClipboard({{kVideo0, *f.clip(kVideo0, "a"), {}},
+                           {kVideo0, *f.clip(kVideo0, "b"), {}}});
 
     ASSERT_EQ(f.editor.pasteClips(frames(100), kVideo0), 2);
     // The 0/20 arrangement is reproduced at 100/120.
@@ -1289,7 +1289,7 @@ TEST(TimelineEditController, pastePreservesRelativeOffsets) {
 TEST(TimelineEditController, pasteUsesAnotherLaneWhenSourceOccupied) {
     Fixture f; // V1 + A1
     ASSERT_TRUE(f.timeline.addClipToVideoTrack(0, makeClip("a", 0, 10)));
-    f.editor.setClipboard({{kVideo0, *f.clip(kVideo0, "a")}});
+    f.editor.setClipboard({{kVideo0, *f.clip(kVideo0, "a"), {}}});
 
     // V1 is occupied at 0, so the (A/V-capable) copy lands on the audio lane.
     ASSERT_EQ(f.editor.pasteClips(frames(0), kVideo0), 1);
@@ -1314,7 +1314,7 @@ TEST(TimelineEditController, cutClipsCopiesAndRemovesInOneStep) {
     ASSERT_TRUE(f.timeline.addClipToVideoTrack(0, makeClip("b", 20, 10)));
 
     // Mimic the panel's cut: fill the clipboard, then remove the selection.
-    f.editor.setClipboard({{kVideo0, *f.clip(kVideo0, "a")}});
+    f.editor.setClipboard({{kVideo0, *f.clip(kVideo0, "a"), {}}});
     ASSERT_TRUE(f.editor.removeClips({{kVideo0, "a"}}, false));
     EXPECT_EQ(startsOn(f.timeline, kVideo0), (std::vector<int64_t>{20}));
 
