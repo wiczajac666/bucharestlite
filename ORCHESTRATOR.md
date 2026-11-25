@@ -353,3 +353,61 @@ verification across .deb/.rpm/.flatpak/Windows, and scope decisions).
 ---
 
 *This file is the source of truth for multi-agent orchestration. Update it as the project evolves.*
+
+---
+
+## Appendix A — Multi-Agent Orchestration Reference (OpenGonsult pattern)
+
+The following orchestration concepts are adopted from the OpenGonsult
+multi-agent build pattern (`OpenGonsult/orchestrator/orchestrator_instructions.md`)
+and apply to Bucharest Lite builds:
+
+### Orchestrator responsibilities
+The orchestrator is the only agent allowed to merge code into `main`. It
+maintains project state, assigns tasks, schedules work, runs automated tests,
+generates releases, monitors coverage, maintains documentation, enforces coding
+standards, and ensures only one sub-agent runs at a time. It keeps a project
+database containing: Tasks, Dependencies, Progress, Completed Modules, Failed
+Tests, Known Bugs, Agent Status, Current Sprint.
+
+### Agent roles (Bucharest Lite mapping)
+| Agent | Owns | Deliverables |
+|---|---|---|
+| Protocol Team | `protocol/` (codec ABI, packets, framing) | consult/packets/serial/timing |
+| Backend | `src/core`, `src/timeline`, `src/render`, `src/audio`, `src/export` | core engine modules |
+| Frontend | `src/ui` | Qt6 panels, docks, dialogs |
+| Plugins | `src/plugins` | codec .so/.dll modules |
+| Testing | `tests/` | unit, integration, perf, hardware sim |
+| Documentation | `docs/` | README, API, user/developer guides |
+| Packaging | `packaging/`, `debian/`, `rpm/` | .deb, .rpm, Flatpak, NSIS |
+| CI/CD | `.github/workflows/` | GitHub Actions, lint, coverage, releases |
+
+### Task database schema
+```json
+{
+  "task": "Implement ECU packet parser",
+  "owner": "ProtocolAgent",
+  "priority": "High",
+  "status": "Working",
+  "depends_on": ["Serial Layer"],
+  "progress": 65,
+  "tests": 14,
+  "coverage": 93.1
+}
+```
+
+### Communication bus
+Agents communicate only through the orchestrator:
+```
+Agent → Task Queue → Orchestrator → Reviewer → Merge Queue → Main Branch
+```
+No direct agent-to-agent writes are allowed.
+
+### Milestones (Bucharest Lite)
+1. Repository and CI setup
+2. Core engine + codec plugins
+3. Timeline + editing operations
+4. Qt6 UI panels
+5. Export pipeline
+6. Documentation and packaging
+7. Version 1.0 release
