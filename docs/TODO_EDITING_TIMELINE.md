@@ -264,11 +264,10 @@ scanability without regressions in playback responsiveness.
   - [ ] Ensure insert/overwrite, zone, and target-track behaviors are
         consistent and documented
   - [ ] Tests: bin↔monitor mark flow, edit placement, undo
-- [ ] **Speed editing UX**
-  - [ ] Ctrl+drag (or equivalent, configurable) on clip edge/body to change
-        speed with visual feedback (respect existing speed/reverse model)
-  - [ ] Keep audio/video mapping and timeline duration consistent; undoable
-  - [ ] Tests: speed change math, linked A/V behavior, limits
+- [x] **Speed editing UX** — Ctrl+drag on a clip body retimes playback speed
+  (10%–1000%, linked A/V together, locked-track refusal, badge feedback).
+  `ClipEditController::setSpeed` hardened against dangling `this`; 8 new
+  `SpeedDrag*` tests. See commit for this cycle.
 - [ ] **Audio pitch compensation (evaluate/plan)**
   - [ ] Assess feasibility of pitch-preserving speed changes in
         preview/mixdown; spike + document (implement only if tractable within

@@ -216,6 +216,13 @@ selects how a drag on a clip behaves. The current mode is saved with the layout.
 - **Razor** (`R`): click a clip to split it at the pointer position; refusals
   (e.g. a locked track) are reported in the status bar.
 
+- **Speed retime (Select mode).** Hold **Ctrl** and drag a clip's body left or
+  right to change its playback speed: dragging left makes it faster, right slower.
+  The clip's in/out points stay fixed and its timeline span is retimed; a badge
+  shows the resulting percentage (and `REVERSED` when the drag crosses zero).
+  The rate is clamped to 10%–1000%; linked A/V pairs are retimed together as one
+  undo step. A plain Ctrl+click (no drag) toggles the clip's selection.
+
 Locked tracks refuse layout edits — move, trim, split, delete, slip, slide and
 roll — in every mode.
 
@@ -575,7 +582,7 @@ Two things to know:
 - The **Range** combo exports the whole timeline, the timeline zone, or the
   selected clip's span. Arbitrary multi-clip ranges are not available.
 - Timeline audio is mixed down to a single stereo track (2 channels max, decoded from each clip's available channels and downmixed/resampled as needed). Audio applies to the entire timeline only — per-clip audio effects do not run during export
-- Export containers are limited to MP4 and WebM. Matroska (`.mkv`) **import** works — MKV files open, probe, preview and thumbnail correctly, and their codec private data is preserved — and MKV **export** is now available in the UI (since v1.1.1).
+- Export containers include MP4, WebM and Matroska (`.mkv`). Matroska files open, probe, preview and thumbnail correctly, and their codec private data is preserved. MKV export is available in the export dialog and batch export.
 - Nested compositions are not supported — flat sequences only
 - Multi-cam source clips are not supported for export
 - Hardware acceleration (NVDEC/VAAPI/VideoToolbox) is not available in v1

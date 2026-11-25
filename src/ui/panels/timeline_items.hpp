@@ -154,6 +154,12 @@ public:
     void clearPreview();
     bool hasPreview() const { return preview_.has_value(); }
 
+    // Phase 4: transient speed badge shown while Ctrl+dragging a clip body to
+    // retime it (e.g. "200%", "50%", "REVERSED").
+    void setSpeedBadge(const QString& text);
+    void clearSpeedBadge();
+    bool hasSpeedBadge() const { return speedBadge_.has_value(); }
+
     // Audio waveform (P1 #13). The analyzed envelope for this clip's source is
     // resolved by the panel and handed in; a null/empty envelope (video-only
     // clip, or audio not analyzed yet) draws nothing. Painting reduces the
@@ -219,6 +225,7 @@ private:
     bl::Rational fps_;
     QRectF laneRect_;
     std::optional<QRectF> preview_;
+    std::optional<QString> speedBadge_;
     std::shared_ptr<const bl::AudioMeterEnvelope> waveform_;
     std::shared_ptr<const bl::ClipThumbnailStrip> thumbnail_;
     std::vector<bl::EffectDisplay> effectDisplays_;

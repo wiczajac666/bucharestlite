@@ -230,6 +230,14 @@ private:
     void commitSlide();
     void commitSpacer();
 
+    // Phase 4: Ctrl+drag speed editing (Select mode, clip body). Previews the
+    // retimed length and a speed badge; commits through ClipEditController so
+    // linked A/V group members are sped consistently as one undo step.
+    void startSpeedDrag(ClipItem& item);
+    void updateSpeedDrag(const QPointF& scenePos);
+    void commitSpeedDrag();
+    void cancelSpeedDrag();
+
     // External drop (media bin row, or OS file-manager payload → timeline)
     // session handling.
     bool startDropSession(const std::string& mediaId);
@@ -263,7 +271,10 @@ private:
         Spacer,
         ZoneIn,
         ZoneOut,
-        Razor
+        Razor,
+        // Phase 4: Ctrl+drag on a clip body retimes it (speed remap) instead of
+        // moving/trimming. Committed as one undo step; shows a transient badge.
+        Speed
     };
     Mode mode_{Mode::None};
     QPointF pressScenePos_;
@@ -312,6 +323,17 @@ private:
     int spacerFlat_{-1};
     Time spacerAnchor_{0, {1'000'000, 1}};
     Time spacerCurrent_{0, {1'000'000, 1}};
+
+    // Phase 4 speed-drag scratch state. Ctrl+click on a body is ambiguous
+    // (toggle selection vs start a speed drag), so the toggle is deferred until
+    // mouse release when no drag threshold is crossed.
+    int speedDragFlat_{-1};
+    bl::Duration speedDragOrigDuration_{};
+    bl::SpeedRemap speedDragOrigSpeed_{};
+    bl::SpeedRemap speedDragCurrent_{};
+    bool speedDragOrigReversed_{false};
+    bool pendingCtrlToggle_{false};
+    bl::ClipId ctrlToggleId_;
 };
 
 // ---------------------------------------------------------------------------

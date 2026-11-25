@@ -252,20 +252,22 @@ bool ClipEditController::setSpeed(int flatTrack, const ClipId& id,
     const bool video = isVideoTrack(seq, flatTrack);
     const size_t idx = static_cast<size_t>(kindIndex(seq, flatTrack));
     const SpeedRemap oldSpeed = clip->speed;
-    undoStack_->push(std::make_unique<FunctionCommand>(
+    Timeline* tl = timeline_;
+    UndoStack* us = undoStack_;
+    us->push(std::make_unique<FunctionCommand>(
         "Set clip speed",
-        [this, video, idx, id, speed] {
+        [tl, video, idx, id, speed] {
             if (video) {
-                timeline_->setClipSpeedInVideoTrack(idx, id, speed);
+                tl->setClipSpeedInVideoTrack(idx, id, speed);
             } else {
-                timeline_->setClipSpeedInAudioTrack(idx, id, speed);
+                tl->setClipSpeedInAudioTrack(idx, id, speed);
             }
         },
-        [this, video, idx, id, oldSpeed] {
+        [tl, video, idx, id, oldSpeed] {
             if (video) {
-                timeline_->setClipSpeedInVideoTrack(idx, id, oldSpeed);
+                tl->setClipSpeedInVideoTrack(idx, id, oldSpeed);
             } else {
-                timeline_->setClipSpeedInAudioTrack(idx, id, oldSpeed);
+                tl->setClipSpeedInAudioTrack(idx, id, oldSpeed);
             }
         }));
     return true;

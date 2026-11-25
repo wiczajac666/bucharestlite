@@ -2,6 +2,7 @@
 
 #include "app/project_controller.hpp"
 #include "dialogs/clip_marker_dialog.hpp"
+#include "panels/clip_edit_controller.hpp"
 #include "panels/media_bin_panel.hpp"
 #include "panels/timeline_edit_controller.hpp"
 #include "panels/timeline_items.hpp"
@@ -41,6 +42,8 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <limits>
+#include <numeric>
 #include <utility>
 
 namespace bl::ui {
@@ -55,6 +58,10 @@ constexpr qreal kDragStartTolerancePx = 4.0;
 // How close (px) the pointer must be to a zone edge on the ruler to grab it.
 constexpr qreal kZoneHandleGrabPx = 6.0;
 const bl::Rational kTimelineRate{1'000'000, 1};
+
+// Phase 4: Ctrl+drag speed retime clamps playback rate to [10%, 1000%].
+constexpr double kMinSpeedDragRatio = 0.1;
+constexpr double kMaxSpeedDragRatio = 10.0;
 
 // Build the thumbnail request for a video clip. The cell count follows the
 // clip's on-screen width so zooming in adds filmstrip detail (up to the core's
@@ -715,21 +722,34 @@ void TimelineView::mousePressEvent(QMouseEvent* event) {
         pressLane_ = item->flatTrack();
         host_->setActiveTrack(pressLane_);
 
-        // Ctrl/Shift toggles selection in the two "select-like" modes.
+        // Select mode: Shift toggles selection immediately. Ctrl+click toggles
+        // too, but Ctrl is also the speed-drag modifier on a clip body, so
+        // defer the toggle until release in case the user drags to retime.
         if (edit == TimelineState::EditMode::Select &&
             (mods & (Qt::ControlModifier | Qt::ShiftModifier))) {
-            QSet<bl::ClipId> sel = host_->selection();
-            if (sel.contains(pressClip_)) {
-                sel.remove(pressClip_);
+            const bool ctrlOnly = (mods & Qt::ControlModifier) &&
+                                  !(mods & Qt::ShiftModifier);
+            const bool body =
+                item->edgeAt(pressScenePos_) == ClipItem::Edge::None;
+            if (ctrlOnly && body) {
+                pendingCtrlToggle_ = true;
+                ctrlToggleId_ = pressClip_;
+                // Keep the existing selection untouched so a no-drag Ctrl+click
+                // can toggle on release; a drag promotes to a speed retime.
+                // Set mode to Move so the dragging block can promote to Speed
+                mode_ = Mode::Move;
             } else {
-                sel.insert(pressClip_);
+                QSet<bl::ClipId> sel = host_->selection();
+                if (sel.contains(pressClip_)) {
+                    sel.remove(pressClip_);
+                } else {
+                    sel.insert(pressClip_);
+                }
+                host_->setSelection(sel);
+                mode_ = Mode::None;
+                return;
             }
-            host_->setSelection(sel);
-            mode_ = Mode::None;
-            return;
-        }
-
-        if (!host_->selection().contains(pressClip_)) {
+        } else if (!host_->selection().contains(pressClip_)) {
             host_->setSelection({pressClip_});
         }
 
@@ -747,6 +767,9 @@ void TimelineView::mousePressEvent(QMouseEvent* event) {
         case TimelineState::EditMode::Select: {
             const ClipItem::Edge edge = item->edgeAt(pressScenePos_);
             if (edge == ClipItem::Edge::Left || edge == ClipItem::Edge::Right) {
+                // Edges always trim; don't confuse a deferred Ctrl-toggle with a
+                // potential speed drag when the user grabbed a handle.
+                pendingCtrlToggle_ = false;
                 mode_ = edge == ClipItem::Edge::Left ? Mode::TrimLeft
                                                      : Mode::TrimRight;
                 trimRipple_ =
@@ -758,6 +781,8 @@ void TimelineView::mousePressEvent(QMouseEvent* event) {
                 trimCurrent_ = trimAnchorStart_;
             } else {
                 // Record the whole selection for a group move; offsets persist.
+                // If a deferred Ctrl-toggle is pending, the gesture may be
+                // promoted to a speed drag once the drag threshold is crossed.
                 for (const auto& entry : host_->clipItems_) {
                     if (!host_->selection().contains(entry.first)) continue;
                     PendingMove pm;
@@ -850,6 +875,7 @@ void TimelineView::mousePressEvent(QMouseEvent* event) {
         return;
     }
 
+    pendingCtrlToggle_ = false;
     // Click = clear, drag = marquee (Ctrl/Shift preserves).
     if (!(mods)) {
         host_->clearSelection();
@@ -876,6 +902,62 @@ void TimelineView::mouseMoveEvent(QMouseEvent* event) {
     if (!dragging_) {
         const QPoint delta = event->pos() - pressViewportPos_;
         if (delta.manhattanLength() < kDragStartTolerancePx) return;
+
+        // Phase 4: Ctrl+drag on a clip body in Select mode retimes the clip
+        // (speed remap) instead of moving it. A plain Ctrl+click with no drag
+        // remains a selection toggle, handled on mouse release.
+        // Note: QTest in Qt6 does not preserve modifiers in mouseMove, so we
+        // rely on pendingCtrlToggle_ which is set at press time.
+        // Also: when the user clicks on body in Select mode, mode_ stays None
+        // (no Move mode assigned at press), so the promotion must also accept
+        // mode_==None with a non-empty pendingMoves_ set.
+        if ((mode_ == Mode::Move ||
+             (mode_ == Mode::None && !pendingMoves_.empty())) &&
+            host_->editMode() == TimelineState::EditMode::Select) {
+            if (pendingCtrlToggle_) {
+                ClipItem* item = host_->clipItemFor(pressClip_);
+                const bl::Sequence& seq = host_->sequence();
+                const bool video =
+                    host_->editor().isVideoTrack(seq, pressLane_);
+                const int ki = host_->editor().kindIndex(seq, pressLane_);
+                const bool trackLocked =
+                    !item || pressLane_ < 0 ||
+                    pressLane_ >= host_->trackCount() ||
+                    (video
+                         ? seq.videoTracks[static_cast<size_t>(ki)].locked()
+                         : seq.audioTracks[static_cast<size_t>(ki)].locked());
+                if (trackLocked) {
+                    // Locked tracks refuse speed changes (consistent with other
+                    // layout-affecting edits). Cancel the gesture and report.
+                    if (item && host_->controller()) {
+                        host_->controller()->statusMessage(
+                            tr("Cannot change speed: track is locked"));
+                    }
+                    for (auto& pm : pendingMoves_) {
+                        ClipItem* mitem = host_->clipItemFor(pm.id);
+                        if (mitem) mitem->clearPreview();
+                    }
+                    pendingMoves_.clear();
+                    pendingCtrlToggle_ = false;
+                    mode_ = Mode::None;
+                    dragging_ = false;
+                    return;
+                }
+                // Promote the armed move into a speed drag: drop move previews
+                // and capture the original speed/duration for retiming.
+                for (auto& pm : pendingMoves_) {
+                    ClipItem* mitem = host_->clipItemFor(pm.id);
+                    if (mitem) mitem->clearPreview();
+                }
+                pendingMoves_.clear();
+                host_->setSelection({pressClip_});
+                startSpeedDrag(*item);
+                mode_ = Mode::Speed;
+            } else {
+                // No pending toggle: normal move.
+            }
+        }
+
         dragging_ = true;
     }
 
@@ -915,6 +997,9 @@ void TimelineView::mouseMoveEvent(QMouseEvent* event) {
         break;
     case Mode::Spacer:
         updateSpacerPreview(scenePos);
+        break;
+    case Mode::Speed:
+        updateSpeedDrag(scenePos);
         break;
     case Mode::ZoneIn:
         host_->setZoneIn(host_->timeAtX(scenePos.x()));
@@ -1258,6 +1343,180 @@ void TimelineView::commitSlide() {
         }
     }
     slideFlat_ = -1;
+}
+
+void TimelineView::startSpeedDrag(ClipItem& item) {
+    speedDragFlat_ = item.flatTrack();
+    speedDragOrigDuration_ = item.clip().timelineDuration;
+    speedDragOrigSpeed_ = item.clip().speed;
+    speedDragCurrent_ = item.clip().speed;
+    speedDragOrigReversed_ = item.clip().speed.reversed;
+    item.setSpeedBadge(QStringLiteral("100%"));
+}
+
+void TimelineView::updateSpeedDrag(const QPointF& scenePos) {
+    ClipItem* item = host_->clipItemFor(pressClip_);
+    if (!item || speedDragOrigDuration_ <= bl::Duration{}) return;
+
+    const bl::Rational& fps = host_->sequence().settings.fps;
+    const qreal deltaPx = scenePos.x() - pressScenePos_.x();
+    const int64_t deltaFrames = static_cast<int64_t>(
+        std::llround(deltaPx / std::max(host_->zoom(), 0.001)));
+    const int64_t origFrames =
+        std::max<int64_t>(1, speedDragOrigDuration_.toFramesAt(fps));
+    int64_t newFrames = origFrames + deltaFrames;
+
+    // Crossing the original start flips playback direction relative to the
+    // drag start (Kdenlive-style): dragging past zero reverses the clip.
+    bool reversed = speedDragOrigReversed_;
+    if (newFrames <= 0) {
+        reversed = !speedDragOrigReversed_;
+        newFrames = std::max<int64_t>(1, 1 - newFrames);
+    }
+
+    // Preserve the source range: newSpeed = origSpeed * origFrames / newFrames.
+    const int64_t baseNum =
+        std::max<int64_t>(1, origFrames *
+                                 static_cast<int64_t>(
+                                     speedDragOrigSpeed_.rateNum));
+    const int64_t baseDen =
+        std::max<int64_t>(1, newFrames *
+                                 static_cast<int64_t>(
+                                     speedDragOrigSpeed_.rateDen));
+    const int64_t g = std::gcd(baseNum, baseDen);
+    int64_t num = baseNum / g;
+    int64_t den = baseDen / g;
+
+    // Clamp speed factor to [10%, 1000%] (1/10 .. 10/1).
+    double factor = static_cast<double>(num) / static_cast<double>(den);
+    if (factor < kMinSpeedDragRatio) {
+        num = 1;
+        den = 10;
+        factor = kMinSpeedDragRatio;
+    } else if (factor > kMaxSpeedDragRatio) {
+        num = 10;
+        den = 1;
+        factor = kMaxSpeedDragRatio;
+    }
+
+    speedDragCurrent_.rateNum = static_cast<int32_t>(num);
+    speedDragCurrent_.rateDen = static_cast<int32_t>(den);
+    speedDragCurrent_.reversed = reversed;
+
+    // Preview the retimed timeline length anchored at the original start.
+    // retimedTimelineDuration keeps the source range intact for the clamped
+    // speed, which matches Track::setClipSpeed's commit behavior.
+    const bl::Duration newTimelineDur = bl::retimedTimelineDuration(
+        speedDragOrigDuration_, speedDragOrigSpeed_, speedDragCurrent_);
+    const bl::Time start = item->clip().timelineStart;
+    const QRectF lane = host_->laneRect(speedDragFlat_);
+    const qreal endX = host_->xForTime(start + newTimelineDur);
+    const qreal w = std::max<qreal>(1.0, endX - host_->xForTime(start));
+    item->setPreviewRect(
+        QRectF(host_->xForTime(start), lane.top(), w, lane.height()));
+
+    const int pct = static_cast<int>(std::llround(factor * 100.0));
+    QString badge = QStringLiteral("%1%").arg(pct);
+    if (reversed) badge += QStringLiteral(" REVERSED");
+    item->setSpeedBadge(badge);
+}
+
+void TimelineView::commitSpeedDrag() {
+    ClipItem* item = host_->clipItemFor(pressClip_);
+    if (!item) {
+        cancelSpeedDrag();
+        return;
+    }
+    item->clearPreview();
+    item->clearSpeedBadge();
+
+    // No-op: speed (including direction) unchanged.
+    if (speedDragCurrent_ == speedDragOrigSpeed_) {
+        speedDragFlat_ = -1;
+        return;
+    }
+
+    if (!host_->controller()) {
+        speedDragFlat_ = -1;
+        return;
+    }
+
+    const bl::Sequence& seq = host_->sequence();
+    // Collect the pressed clip plus every live linked A/V group member so the
+    // pair stays consistent. Each target is (flat, id).
+    struct Target {
+        int flat;
+        bl::ClipId id;
+    };
+    std::vector<Target> targets;
+    auto addTarget = [&](int flat, const bl::ClipId& id) {
+        if (flat < 0 || id.empty()) return;
+        if (std::any_of(targets.begin(), targets.end(),
+                        [&](const Target& t) { return t.id == id; })) {
+            return;
+        }
+        targets.push_back({flat, id});
+    };
+    addTarget(speedDragFlat_, pressClip_);
+    for (const bl::ClipId& member : seq.groupMembers(pressClip_)) {
+        // Locate the member's current flat track (it may live on a different
+        // lane than the pressed clip, as with linked A/V pairs).
+        int memberFlat = -1;
+        auto it = host_->clipItems_.find(member);
+        if (it != host_->clipItems_.end() && it->second) {
+            memberFlat = it->second->flatTrack();
+        }
+        if (memberFlat >= 0) addTarget(memberFlat, member);
+    }
+
+    bl::UndoStack& undoStack = host_->controller()->undoStack();
+    const bool macro = targets.size() > 1;
+    if (macro) undoStack.beginMacro("Change clip speed");
+
+    bl::ui::ClipEditController speedEditor(host_->controller()->timeline(),
+                                           undoStack);
+    bool ok = true;
+    for (const Target& t : targets) {
+        // Locked tracks refuse layout-affecting speed edits.
+        if (t.flat < 0 || t.flat >= host_->trackCount()) {
+            ok = false;
+            continue;
+        }
+        const bl::Sequence& cur = host_->controller()->timeline().sequence();
+        const bool video = host_->editor().isVideoTrack(cur, t.flat);
+        const int ki = host_->editor().kindIndex(cur, t.flat);
+        const bool locked =
+            video ? cur.videoTracks[static_cast<size_t>(ki)].locked()
+                  : cur.audioTracks[static_cast<size_t>(ki)].locked();
+        if (locked) {
+            ok = false;
+            continue;
+        }
+        if (!speedEditor.setSpeed(t.flat, t.id, speedDragCurrent_)) {
+            ok = false;
+        }
+    }
+
+    if (macro) undoStack.endMacro();
+
+    if (!ok) {
+        // A refused/partial multi-target edit: report and resync the view to
+        // the committed model state.
+        host_->controller()->statusMessage(
+            tr("Cannot change speed on one or more clips"));
+        host_->rebuildFromModel();
+    }
+
+    speedDragFlat_ = -1;
+}
+
+void TimelineView::cancelSpeedDrag() {
+    ClipItem* item = host_->clipItemFor(pressClip_);
+    if (item) {
+        item->clearPreview();
+        item->clearSpeedBadge();
+    }
+    speedDragFlat_ = -1;
 }
 
 void TimelineView::commitSpacer() {
@@ -1791,6 +2050,15 @@ void TimelineView::mouseReleaseEvent(QMouseEvent* event) {
         if (dragging_) {
             pressScenePos_.setY(scenePos.y());
             commitMove();
+        } else if (pendingCtrlToggle_ && !ctrlToggleId_.empty()) {
+            // Ctrl+click on a clip body with no drag: toggle selection now.
+            QSet<bl::ClipId> sel = host_->selection();
+            if (sel.contains(ctrlToggleId_)) {
+                sel.remove(ctrlToggleId_);
+            } else {
+                sel.insert(ctrlToggleId_);
+            }
+            host_->setSelection(sel);
         }
         break;
     case Mode::TrimLeft:
@@ -1822,10 +2090,15 @@ void TimelineView::mouseReleaseEvent(QMouseEvent* event) {
     case Mode::Spacer:
         if (dragging_) commitSpacer();
         break;
+    case Mode::Speed:
+        if (dragging_) commitSpeedDrag();
+        break;
     default:
         break;
     }
 
+    pendingCtrlToggle_ = false;
+    ctrlToggleId_.clear();
     clearSnapIndicator();
     mode_ = Mode::None;
     dragging_ = false;

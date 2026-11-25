@@ -75,6 +75,12 @@
 - **Insert/overwrite source at zone.** New actions place the Source Monitor
   marked range at the timeline zone-in (insert or overwrite), with refusal when
   no timeline zone is set.
+- **Speed editing by dragging.** In Select mode, Ctrl+drag a clip body to retime
+  its playback speed (left = faster, right = slower). The clip's in/out points
+  stay fixed and its timeline span is retimed; a transient badge shows the
+  resulting percentage (and `REVERSED` when the drag crosses zero). The rate is
+  clamped to 10%–1000%; linked A/V pairs are retimed together as one undo step.
+  A plain Ctrl+click (no drag) toggles the clip's selection.
 
 ## v1.10.0 — 2026-11-07
 

@@ -304,6 +304,17 @@ void ClipItem::clearPreview() {
     update();
 }
 
+void ClipItem::setSpeedBadge(const QString& text) {
+    speedBadge_ = text;
+    update();
+}
+
+void ClipItem::clearSpeedBadge() {
+    if (!speedBadge_) return;
+    speedBadge_.reset();
+    update();
+}
+
 void ClipItem::paintClipMarkers(QPainter* painter, const QRectF& r,
                                 bool selected) {
     if (clip_.markers.empty() || r.height() < 14.0) return;
@@ -546,6 +557,27 @@ void ClipItem::paint(QPainter* painter, const QStyleOptionGraphicsItem*, QWidget
     // Clip-local markers are navigation aids, painted regardless of the label
     // toggle so a "clean" timeline still shows where a comment is anchored.
     paintClipMarkers(painter, r, selected);
+
+    // Phase 4: transient speed badge while Ctrl+drag retiming the clip body.
+    if (speedBadge_) {
+        painter->save();
+        QFont badgeFont = painter->font();
+        badgeFont.setPixelSize(10);
+        badgeFont.setBold(true);
+        painter->setFont(badgeFont);
+        const QFontMetrics bfm(badgeFont);
+        const QString text = *speedBadge_;
+        const qreal bw = static_cast<qreal>(bfm.horizontalAdvance(text)) + 10.0;
+        const qreal bh = 16.0;
+        const QRectF badge(r.center().x() - bw * 0.5,
+                           r.center().y() - bh * 0.5, bw, bh);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(QColor(0x12, 0x16, 0x1c, 220));
+        painter->drawRoundedRect(badge, 3.0, 3.0);
+        painter->setPen(QColor(0xff, 0xe8, 0x8a));
+        painter->drawText(badge, Qt::AlignCenter, text);
+        painter->restore();
+    }
 
     // Subtitle badge.
     if (clip_.subtitleText) {

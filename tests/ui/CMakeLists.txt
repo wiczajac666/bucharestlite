@@ -9,6 +9,7 @@ add_executable(bl_ui_tests
     test_timeline_edit_controller.cpp
     test_clip_edit_controller.cpp
     test_timeline_panel.cpp
+    test_speed_drag.cpp
     test_template_picker.cpp
     test_transport_controller.cpp
     test_preview_panel.cpp
