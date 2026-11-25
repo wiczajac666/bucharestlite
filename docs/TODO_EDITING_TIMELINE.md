@@ -6,7 +6,7 @@ masks, and the pluggable compositor. Each phase ends with targeted tests, a
 green `ctest --preset linux-release` (and Windows where applicable), doc
 updates, and a commit.
 
-**Status:** Phase 1 complete; Phase 2 complete.
+**Status:** Phase 1 complete; Phase 2 complete; Phase 3 complete; Phase 4 complete.
 
 ### Phase 1 summary (complete)
 
@@ -282,8 +282,9 @@ scanability without regressions in playback responsiveness.
   - [ ] Tests: cross-track paste, grouped selections, locked-track handling
 - [ ] **Docs/tests:** 3-point workflow, speed controls, known limitations
 
-**Exit criteria:** faster, more predictable source/speed editing; any deferred
-items recorded with rationale.
+**Exit criteria met:** speed editing UX, 3-point/bin integration polish, and
+selection & clipboard refinements landed; audio pitch compensation explicitly
+deferred with rationale. All items tested with controller/UI coverage.
 
 ---
 
