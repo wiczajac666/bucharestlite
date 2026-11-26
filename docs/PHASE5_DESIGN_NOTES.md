@@ -2,7 +2,21 @@
 
 ## Nested sequences / containers — v2 P0
 
-### Goal
+### Status: IMPLEMENTED (v2)
+
+Nested sequence rendering shipped in commits `8c0b095` (compositor resolver hook)
+and `6d7d2a4` (nest/unnest/flatten operations). The following items from this
+design are complete:
+
+- [x] `INestedSequenceResolver` interface — `include/bl_render/nested_sequence_resolver.hpp`
+- [x] `NestedResolver` concrete impl — `src/render/preview_engine.cpp` (inline, depth limit 4)
+- [x] Compositor `renderNested` call path — `src/render/compositor.cpp` (passive: clips with `nestedSequenceId` delegate to resolver)
+- [x] `ProjectController` CRUD for nested sequences — `src/controller/project_controller.cpp`
+- [x] `Timeline` UI operations (nest, unnest, flatten) — `src/ui/timeline.cpp` + `TimelineController::onTimelineNestAction()`
+- [x] Backward-compatible serialization — `src/timeline/nested_sequence.cpp`
+
+Depth limit: hardcoded at 4 (`depth > 4`). No stack overflow guard beyond that.
+
 Allow a `Clip` to reference another `Sequence` (a "sub-sequence") instead of a
 media item, so a group of clips can be edited as a reusable container and
 rendered in place on the parent timeline.

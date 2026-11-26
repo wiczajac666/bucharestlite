@@ -6,7 +6,7 @@ masks, and the pluggable compositor. Each phase ends with targeted tests, a
 green `ctest --preset linux-release` (and Windows where applicable), doc
 updates, and a commit.
 
-**Status:** Phase 1 complete; Phase 2 complete; Phase 3 complete; Phase 4 complete; Phase 5 complete (preview render cache shipped; nested sequences and multi-cam deferred to v2 with design notes).
+**Status:** Phase 1 complete; Phase 2 complete; Phase 3 complete; Phase 4 complete; Phase 5 complete (preview render cache shipped; nested sequence rendering v2 implemented with compositor resolver and UI operations; multi-cam deferred to v2 with design notes).
 
 ### Phase 1 summary (complete)
 
@@ -302,12 +302,7 @@ implementation.
   Pre-render Entire Sequence` drive it from the UI. Safe fallback to live
   render on cache miss. Tests: `PreviewEngineTest.RenderCache*` (reuse,
   invalidation, parity). (Nested sequences and multi-cam remain design-gated.)
-- [x] **Nested sequences / containers** *(model foundation shipped; rendering &
-  tabbed timeline UI deferred to v2)* — `Clip::nestedSequenceId`
-  (std::optional, serialized backward-compatibly) and a `NestedSequence` store
-  (`loadNestedSequences`/`storeNestedSequences` over `ProjectData::extensions`)
-  landed with round-trip tests. Full render recursion and flatten are v2 per
-  `docs/PHASE5_DESIGN_NOTES.md`.
+- [x] **Nested sequences / containers** *(model foundation + rendering shipped)* — `Clip::nestedSequenceId` (std::optional, serialized backward-compatibly) and a `NestedSequence` store landed with round-trip tests. v2 Phase 0 adds full render recursion via `INestedSequenceResolver` interface in the compositor, with depth limit of 4, and UI operations (`nest`, `unnest`, `flatten`). Tests: `NestedSequenceRoundTrip` and `NestedResolver*`. (Multi-cam deferred to v2.)
 - [x] **Multi-cam workflow** *(design gate → deferred to v2)* — see
   `docs/PHASE5_DESIGN_NOTES.md`. No model changes in v1.
 - [ ] **Docs:** architecture notes, user guide, explicit shipped-vs-deferred
