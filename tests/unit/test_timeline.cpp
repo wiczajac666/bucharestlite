@@ -2864,9 +2864,9 @@ TEST(NestedSequenceStore, RoundTripThroughExtensions) {
 }
 
 } // namespace
-} // namespace bl
 
 namespace {
+using namespace bl;
 TEST(V2Tmp, NestFlatten) {
     Sequence seq;
     seq.settings.fps = fps24();
@@ -2887,4 +2887,5 @@ TEST(V2Tmp, NestFlatten) {
     EXPECT_EQ(flat.videoTracks[0].clips()[0].id, "a");
     EXPECT_EQ(flat.videoTracks[0].clips()[1].id, "b");
 }
-}
+} // namespace
+} // namespace bl

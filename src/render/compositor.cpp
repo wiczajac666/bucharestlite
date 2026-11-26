@@ -534,7 +534,8 @@ Result<Compositor> Compositor::create(
 Result<Compositor> Compositor::create(
     const CompositorConfig& config,
     std::unique_ptr<ICompositorBackend> backend,
-    INestedSequenceResolver* resolver) {
+    INestedSequenceResolver* resolver,
+    int nestedDepth) {
     if (config.outputWidth == 0 || config.outputHeight == 0) {
         return Result<Compositor>::err(Err::InvalidArgument,
                                        "output dimensions must be non-zero");
@@ -546,11 +547,13 @@ Result<Compositor> Compositor::create(
     comp.impl_->backend =
         backend ? std::move(backend) : makeCpuCompositorBackend();
     comp.impl_->resolver = resolver;
+    comp.impl_->nestedDepth = nestedDepth;
 
     BL_LOG_INFO("render",
                 "compositor created " + std::to_string(config.outputWidth) + "x" +
                     std::to_string(config.outputHeight) + " backend=" +
-                    std::string(comp.impl_->backend->name()));
+                    std::string(comp.impl_->backend->name()) +
+                    " nestedDepth=" + std::to_string(nestedDepth));
     return Result<Compositor>::ok(std::move(comp));
 }
 
