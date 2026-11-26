@@ -51,7 +51,7 @@ add_executable(bl_core_tests
     test_cube_lut.cpp
     test_title_spec.cpp
     test_project_template.cpp
-    test_codec_plugins.cpp
+    test_nested_sequence.cpp    test_codec_plugins.cpp
     test_preview_engine.cpp
     test_media_thumbnail.cpp
     test_timeline_clip_thumbnail.cpp

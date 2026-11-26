@@ -411,3 +411,5 @@ No direct agent-to-agent writes are allowed.
 5. Export pipeline
 6. Documentation and packaging
 7. Version 1.0 release
+8. add all version 2.0 features
+9. version 2.0 release

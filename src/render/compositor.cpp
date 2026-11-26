@@ -242,6 +242,7 @@ struct Compositor::Impl {
     CompositorConfig config;
     std::unique_ptr<ICompositorBackend> backend;
     INestedSequenceResolver* resolver{nullptr};
+    int nestedDepth{0};
 
     static bool isClipActive(const Clip& clip, Time t) {
         Time end = clip.timelineStart + clip.effectiveDuration();

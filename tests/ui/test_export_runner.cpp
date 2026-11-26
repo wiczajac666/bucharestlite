@@ -281,7 +281,7 @@ TEST(ExportRunner, ExportsWebmFromTimeline) {
 
     bl::MediaDecodeSource::Spec plugins{
         {std::make_pair(pluginDir(), bl::PluginOrigin::User)}};
-    bl::ui::ExportRunner::Input input{plan, snapshot, fx.mediaBin, plugins,
+    bl::ui::ExportRunner::Input input{plan, snapshot, fx.mediaBin, {}, plugins,
                                       nullptr};
 
     auto result = bl::ui::ExportRunner::run(input, nullptr);
@@ -308,7 +308,7 @@ TEST(ExportRunner, ExportsMp4FromTimeline) {
 
     bl::MediaDecodeSource::Spec plugins{
         {std::make_pair(pluginDir(), bl::PluginOrigin::User)}};
-    bl::ui::ExportRunner::Input input{plan, snapshot, fx.mediaBin, plugins,
+    bl::ui::ExportRunner::Input input{plan, snapshot, fx.mediaBin, {}, plugins,
                                       nullptr};
 
     int lastPercent = -1;
@@ -351,7 +351,7 @@ TEST(ExportRunner, CancellationRemovesPartialFile) {
     std::atomic<bool> abort{true};
     bl::MediaDecodeSource::Spec plugins{
         {std::make_pair(pluginDir(), bl::PluginOrigin::User)}};
-    bl::ui::ExportRunner::Input input{plan, snapshot, fx.mediaBin, plugins,
+    bl::ui::ExportRunner::Input input{plan, snapshot, fx.mediaBin, {}, plugins,
                                       &abort};
 
     auto result = bl::ui::ExportRunner::run(input, nullptr);
@@ -383,7 +383,7 @@ TEST(ExportRunner, ExportsMp4WithAacAudio) {
 
     bl::MediaDecodeSource::Spec plugins{
         {std::make_pair(pluginDir(), bl::PluginOrigin::User)}};
-    bl::ui::ExportRunner::Input input{plan, snapshot, fx.mediaBin, plugins,
+    bl::ui::ExportRunner::Input input{plan, snapshot, fx.mediaBin, {}, plugins,
                                       nullptr};
     auto result = bl::ui::ExportRunner::run(input, nullptr);
     ASSERT_TRUE(result.ok()) << "mp4+aac export failed: " << result.message();
@@ -433,7 +433,7 @@ TEST(ExportRunner, ExportsSoftSubtitleStreamFromTimeline) {
 
     bl::MediaDecodeSource::Spec plugins{
         {std::make_pair(pluginDir(), bl::PluginOrigin::User)}};
-    bl::ui::ExportRunner::Input input{plan, snapshot, fx.mediaBin, plugins,
+    bl::ui::ExportRunner::Input input{plan, snapshot, fx.mediaBin, {}, plugins,
                                       nullptr};
     auto result = bl::ui::ExportRunner::run(input, nullptr);
     ASSERT_TRUE(result.ok()) << "mp4 subtitle export failed: "
@@ -470,7 +470,7 @@ TEST(ExportRunner, ExportsSoftSubtitleStreamToMatroska) {
 
     bl::MediaDecodeSource::Spec plugins{
         {std::make_pair(pluginDir(), bl::PluginOrigin::User)}};
-    bl::ui::ExportRunner::Input input{plan, snapshot, fx.mediaBin, plugins,
+    bl::ui::ExportRunner::Input input{plan, snapshot, fx.mediaBin, {}, plugins,
                                       nullptr};
     auto result = bl::ui::ExportRunner::run(input, nullptr);
     ASSERT_TRUE(result.ok())
@@ -513,7 +513,7 @@ TEST(ExportRunner, ExportsMatroskaWithAacAudio) {
 
     bl::MediaDecodeSource::Spec plugins{
         {std::make_pair(pluginDir(), bl::PluginOrigin::User)}};
-    bl::ui::ExportRunner::Input input{plan, snapshot, fx.mediaBin, plugins,
+    bl::ui::ExportRunner::Input input{plan, snapshot, fx.mediaBin, {}, plugins,
                                       nullptr};
     auto result = bl::ui::ExportRunner::run(input, nullptr);
     ASSERT_TRUE(result.ok()) << "mkv+aac export failed: " << result.message();
@@ -594,7 +594,7 @@ TEST(ExportRunner, ExportsWebmWithOpusAudio) {
 
     bl::MediaDecodeSource::Spec plugins{
         {std::make_pair(pluginDir(), bl::PluginOrigin::User)}};
-    bl::ui::ExportRunner::Input input{plan, snapshot, fx.mediaBin, plugins,
+    bl::ui::ExportRunner::Input input{plan, snapshot, fx.mediaBin, {}, plugins,
                                       nullptr};
     auto result = bl::ui::ExportRunner::run(input, nullptr);
     ASSERT_TRUE(result.ok()) << "webm+opus export failed: " << result.message();
@@ -737,7 +737,7 @@ TEST(ExportRunner, StreamsUdpToLocalReceiver) {
 
     bl::MediaDecodeSource::Spec plugins{
         {std::make_pair(pluginDir(), bl::PluginOrigin::User)}};
-    bl::ui::ExportRunner::Input input{plan, snapshot, fx.mediaBin, plugins,
+    bl::ui::ExportRunner::Input input{plan, snapshot, fx.mediaBin, {}, plugins,
                                       nullptr};
     auto result = bl::ui::ExportRunner::run(input, nullptr);
     if (!result.ok()) {

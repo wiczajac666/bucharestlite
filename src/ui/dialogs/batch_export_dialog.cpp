@@ -207,6 +207,8 @@ void BatchExportDialog::runAll() {
     const std::vector<bl::MediaBinItem> mediaBinValue = context_.mediaBinOf();
     const bl::MediaDecodeSource::Spec pluginSpecValue =
         context_.pluginSpecOf();
+    std::vector<bl::NestedSequence> nestedSequencesValue;
+    if (context_.nestedSequencesOf) nestedSequencesValue = context_.nestedSequencesOf();
 
     bool any = false;
     for (ExportJob& job : jobs_) {
@@ -221,7 +223,8 @@ void BatchExportDialog::runAll() {
         return;
     }
     ExportWorker::Request sharedRequest{ExportSettings{}, snapshot,
-                                        mediaBinValue, pluginSpecValue};
+                                        mediaBinValue, pluginSpecValue,
+                                        nestedSequencesValue};
     requestQueue_.emplace(std::move(sharedRequest));
     rebuildTable();
     persist();

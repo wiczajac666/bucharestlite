@@ -1803,6 +1803,7 @@ void MainWindow::startBatchExport() {
         spec.pluginDirs = previewPanel_->pluginDirs();
         return spec;
     };
+    context.nestedSequencesOf = [this] { return controller_->nestedSequences(); };
     context.exportBusy = [this] { return exportBusy(); };
     context.queuePath =
         QString::fromStdString(defaultExportQueuePath());
@@ -1869,7 +1870,8 @@ void MainWindow::startExport() {
     ExportWorker::Request request{dialog.settings(),
                                   controller_->timeline().snapshot(),
                                   controller_->mediaBin(),
-                                  previewPanel_->pluginDirs()};
+                                  previewPanel_->pluginDirs(),
+                                  controller_->nestedSequences()};
 
     auto* progress = new ExportProgressDialog(this);
     progress->attach(exportWorker_);

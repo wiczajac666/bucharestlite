@@ -239,7 +239,8 @@ void PreviewPanel::rebuildEngine() {
 
     auto engine = PreviewEngine::create(previewConfig(seq.settings, spec),
                                         controller_->mediaBin(),
-                                        std::move(backend));
+                                        std::move(backend),
+                                        controller_->nestedSequences());
     if (!engine.ok()) {
         BL_LOG_WARN("preview", "preview engine create failed: " + engine.message());
         surface_->clearFrame();

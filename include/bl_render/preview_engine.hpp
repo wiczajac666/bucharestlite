@@ -5,6 +5,7 @@
 #include <bl_core/time.hpp>
 #include <bl_render/compositor.hpp>
 #include <bl_render/media_decode_source.hpp>
+#include <bl_timeline/nested_sequence.hpp>
 
 #include <memory>
 #include <string_view>
@@ -34,7 +35,8 @@ public:
     static Result<PreviewEngine> create(Config config,
                                         std::vector<MediaBinItem> mediaBin,
                                         std::unique_ptr<ICompositorBackend>
-                                            backend = nullptr);
+                                            backend = nullptr,
+                                        std::vector<NestedSequence> nestedSequences = {});
 
     PreviewEngine(PreviewEngine&&) noexcept;
     PreviewEngine& operator=(PreviewEngine&&) noexcept;

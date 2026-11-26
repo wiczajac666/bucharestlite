@@ -811,6 +811,10 @@ std::vector<std::string> ProjectController::nestedSequenceIds() const {
     return ids;
 }
 
+std::vector<bl::NestedSequence> ProjectController::nestedSequences() const {
+    return bl::loadNestedSequences(project_.extensions);
+}
+
 void ProjectController::recomputeDirty() {
     const bool dirty = undoStack_.index() != savedIndex_;
     if (dirty != dirty_) {

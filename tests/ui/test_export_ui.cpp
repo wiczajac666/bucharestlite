@@ -173,7 +173,7 @@ TEST(ExportWorker, RendersAndReportsProgress) {
                                         "/plugins",
                                     bl::PluginOrigin::User);
     ExportWorker::Request req{st, fx.timeline.snapshot(), fx.mediaBin,
-                              plugins};
+                              plugins, {}};
 
     QThread thread;
     auto* worker = new ExportWorker();

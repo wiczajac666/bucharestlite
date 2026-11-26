@@ -45,11 +45,14 @@ public:
         const CompositorConfig& config,
         std::unique_ptr<ICompositorBackend> backend);
     // As above, with an optional nested-sequence resolver. A null resolver
-    // disables nested rendering (nested clips render transparent).
+    // disables nested rendering (nested clips render transparent). `nestedDepth`
+    // is the recursion depth of this compositor (0 for the top level) and is
+    // used to enforce the depth limit (4) for nested sequences.
     static Result<Compositor> create(
         const CompositorConfig& config,
         std::unique_ptr<ICompositorBackend> backend,
-        INestedSequenceResolver* resolver);
+        INestedSequenceResolver* resolver,
+        int nestedDepth = 0);
 
     Compositor(Compositor&&) noexcept;
     Compositor& operator=(Compositor&&) noexcept;

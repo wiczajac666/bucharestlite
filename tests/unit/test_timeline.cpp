@@ -2865,3 +2865,26 @@ TEST(NestedSequenceStore, RoundTripThroughExtensions) {
 
 } // namespace
 } // namespace bl
+
+namespace {
+TEST(V2Tmp, NestFlatten) {
+    Sequence seq;
+    seq.settings.fps = fps24();
+    seq.addVideoTrack("V1");
+    Clip a; a.id="a"; a.timelineStart=Time::fromFrame(0, fps24()); a.timelineDuration=Duration::fromFrames(5, fps24()); a.hasVideo=true;
+    Clip b; b.id="b"; b.timelineStart=Time::fromFrame(5, fps24()); b.timelineDuration=Duration::fromFrames(5, fps24()); b.hasVideo=true;
+    seq.videoTracks[0].addClip(a);
+    seq.videoTracks[0].addClip(b);
+    auto ns = nestSelectedClips(seq, {"a","b"}, "sub1", "Sub", "nested1");
+    ASSERT_TRUE(ns.has_value());
+    ASSERT_EQ(seq.videoTracks[0].clips().size(), 1u);
+    EXPECT_TRUE(seq.videoTracks[0].clips()[0].nestedSequenceId.has_value());
+    EXPECT_EQ(*seq.videoTracks[0].clips()[0].nestedSequenceId, "sub1");
+    // flatten
+    std::vector<NestedSequence> reg{ *ns };
+    Sequence flat = flattenNestedSequences(seq, reg, 4);
+    ASSERT_EQ(flat.videoTracks[0].clips().size(), 2u);
+    EXPECT_EQ(flat.videoTracks[0].clips()[0].id, "a");
+    EXPECT_EQ(flat.videoTracks[0].clips()[1].id, "b");
+}
+}

@@ -133,6 +133,7 @@ public:
     bool updateNestedSequence(const bl::NestedSequence& ns);
     std::optional<bl::NestedSequence> nestedSequence(const std::string& id) const;
     std::vector<std::string> nestedSequenceIds() const;
+    std::vector<bl::NestedSequence> nestedSequences() const;
 
 signals:
     void projectChanged();

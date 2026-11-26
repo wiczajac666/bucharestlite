@@ -26,7 +26,8 @@ void ExportWorker::run(const Request& request) {
     }
 
     ExportRunner::Input input{plan, request.snapshot, request.mediaBin,
-                              request.plugins, &cancelled_};
+                              request.nestedSequences, request.plugins,
+                              &cancelled_};
 
     auto result = ExportRunner::run(
         std::move(input),

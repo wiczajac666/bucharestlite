@@ -8,6 +8,7 @@
 #include <bl_core/result.hpp>
 #include <bl_render/media_decode_source.hpp>
 #include <bl_timeline/timeline.hpp>
+#include <bl_timeline/nested_sequence.hpp>
 
 #include <atomic>
 #include <cstdint>
@@ -36,6 +37,7 @@ public:
         ExportPlan plan;
         TimelineSnapshot snapshot;  // must stay valid for the whole run
         std::vector<MediaBinItem> mediaBin;
+        std::vector<bl::NestedSequence> nestedSequences;
         MediaDecodeSource::Spec plugins;
         std::atomic<bool>* abort = nullptr;
     };

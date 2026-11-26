@@ -1,6 +1,9 @@
 #include <bl_render/preview_engine.hpp>
 
 #include <bl_core/logger.hpp>
+#include <bl_render/nested_sequence_resolver.hpp>
+#include <bl_timeline/nested_sequence.hpp>
+#include <bl_timeline/timeline.hpp>
 
 #include <algorithm>
 #include <functional>
@@ -14,6 +17,42 @@
 namespace bl {
 
 namespace {
+
+struct NestedResolver : public INestedSequenceResolver {
+    std::vector<NestedSequence> registry;
+    IDecodeProvider* provider{nullptr};
+
+    const NestedSequence* find(const std::string& id) const {
+        for (const auto& ns : registry)
+            if (ns.id == id) return &ns;
+        return nullptr;
+    }
+
+    Result<CompositorResult> renderNested(const std::string& sequenceId, Time t,
+                                         uint32_t w, uint32_t h,
+                                         int depth) override {
+        if (depth > 4) {
+            return Result<CompositorResult>::err(
+                Err::InvalidArgument, "nested sequence depth limit exceeded");
+        }
+        if (!provider) {
+            return Result<CompositorResult>::err(
+                Err::InvalidArgument, "no decode provider");
+        }
+        const NestedSequence* ns = find(sequenceId);
+        if (!ns) {
+            return Result<CompositorResult>::err(
+                Err::FileNotFound, "unknown nested sequence");
+        }
+        CompositorConfig cfg{w, h};
+        auto comp = Compositor::create(cfg, nullptr, this);
+        if (!comp.ok()) {
+            return Result<CompositorResult>::err(comp.code(), comp.message());
+        }
+        TimelineSnapshot snap(ns->sequence);
+        return comp.value().renderFrame(snap, t, *provider);
+    }
+};
 
 struct RenderCacheKey {
     int64_t timeTicks{0};
@@ -40,6 +79,7 @@ struct RenderCacheKeyHash {
 } // namespace
 
 struct PreviewEngine::Impl {
+    std::unique_ptr<NestedResolver> resolver;
     Compositor compositor;
     FrameCache cache;
     MediaDecodeSource decoder;
@@ -101,11 +141,15 @@ struct PreviewEngine::Impl {
         renderCacheBytesUsed_ += bytes;
     }
 
-    Impl(Compositor comp, Config config, std::vector<MediaBinItem> mediaBin)
-        : compositor(std::move(comp)),
+    Impl(std::unique_ptr<NestedResolver> res, Compositor comp, Config config,
+         std::vector<MediaBinItem> mediaBin)
+        : resolver(std::move(res)),
+          compositor(std::move(comp)),
           cache(config.cacheBytes),
           decoder(std::move(mediaBin), cache, config.plugins),
-          renderCacheMaxBytes(config.renderCacheBytes) {}
+          renderCacheMaxBytes(config.renderCacheBytes) {
+        if (resolver) resolver->provider = &decoder;
+    }
 };
 
 PreviewEngine::PreviewEngine(PreviewEngine&&) noexcept = default;
@@ -114,7 +158,8 @@ PreviewEngine::~PreviewEngine() = default;
 
 Result<PreviewEngine> PreviewEngine::create(
     Config config, std::vector<MediaBinItem> mediaBin,
-    std::unique_ptr<ICompositorBackend> backend) {
+    std::unique_ptr<ICompositorBackend> backend,
+    std::vector<NestedSequence> nestedSequences) {
     if (config.outputWidth == 0 || config.outputHeight == 0) {
         return Result<PreviewEngine>::err(Err::InvalidArgument,
                                           "preview size must be non-zero");
@@ -124,14 +169,19 @@ Result<PreviewEngine> PreviewEngine::create(
                                           "preview exceeds 4096x4096");
     }
 
+    auto resolver = std::make_unique<NestedResolver>();
+    resolver->registry = std::move(nestedSequences);
+
     CompositorConfig compConfig{config.outputWidth, config.outputHeight};
-    auto compositor = Compositor::create(compConfig, std::move(backend));
+    auto compositor = Compositor::create(compConfig, std::move(backend),
+                                         resolver.get());
     if (!compositor.ok()) {
         return Result<PreviewEngine>::err(compositor.code(), compositor.message());
     }
 
     PreviewEngine engine;
-    engine.impl_ = std::make_unique<Impl>(std::move(compositor.value()), config,
+    engine.impl_ = std::make_unique<Impl>(std::move(resolver),
+                                          std::move(compositor.value()), config,
                                           std::move(mediaBin));
     return Result<PreviewEngine>::ok(std::move(engine));
 }

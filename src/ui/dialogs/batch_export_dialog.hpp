@@ -34,6 +34,7 @@ public:
         std::function<bl::TimelineSnapshot()> snapshotOf;
         std::function<std::vector<bl::MediaBinItem>()> mediaBinOf;
         std::function<bl::MediaDecodeSource::Spec()> pluginSpecOf;
+        std::function<std::vector<bl::NestedSequence>()> nestedSequencesOf;
         std::function<bool()> exportBusy; // true while a single export runs
         QString queuePath;
     };

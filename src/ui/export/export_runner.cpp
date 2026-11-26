@@ -9,6 +9,7 @@
 #include <bl_export/muxer.h>
 #include <bl_plugins/codec_plugin.h>
 #include <bl_render/preview_engine.hpp>
+#include <bl_timeline/nested_sequence.hpp>
 
 #include <chrono>
 #include <cmath>
@@ -131,6 +132,13 @@ Result<void> ExportRunner::run(Input input, Progress onProgress) {
     if (plugins.registry.count() == 0) {
         return Result<void>::err(Err::PluginAbiMismatch,
                                  "no codec plugins available");
+    }
+
+    // Flatten nested sequences for export (single-pass, no recursion in encoder).
+    if (!input.nestedSequences.empty()) {
+        bl::Sequence flattened = bl::flattenNestedSequences(
+            input.snapshot.sequence(), input.nestedSequences);
+        input.snapshot = bl::TimelineSnapshot(flattened);
     }
 
     // Render pipeline (created per-run; PreviewEngine is single-threaded).

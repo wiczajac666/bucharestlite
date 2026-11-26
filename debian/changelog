@@ -1,3 +1,20 @@
+bucharest-lite (1.11.0-1) unstable; urgency=medium
+
+  * Release 1.11.0: editing & timeline roadmap (Phases 1-5)
+    - Loop playback, remove space, ripple trim to playhead, centered playhead,
+      numeric duration dialog, track height resize/collapse
+    - Razor, slide, expand-to-fill-gaps, active track routing, insert/overwrite
+      at zone
+    - Video filmstrips, clip labels/effect indicators, clip & sequence markers
+      with comments, timeline navigation aids (vertical zoom, frames toggle)
+    - Speed editing UX (Ctrl+drag retime), 3-point/bin integration polish,
+      selection & clipboard refinements (locked-track refusal, group preservation)
+    - Preview render cache (pre-render zone/sequence)
+    - Audio pitch compensation evaluated and deferred (speed changes pitch)
+    - Nested sequences & multi-cam deferred to v2 with design notes
+
+ -- Bucharest Lite <bucharest-lite@example.com>  Wed, 25 Nov 2026 00:00:00 +0000
+
 bucharest-lite (1.10.0-1) unstable; urgency=medium
 
   * Release 1.10.0: Linux audio, three-point editing, masks, GPU compositor

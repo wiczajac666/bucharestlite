@@ -6,6 +6,7 @@
 
 #include <bl_core/project_data.hpp>
 #include <bl_render/media_decode_source.hpp>
+#include <bl_timeline/nested_sequence.hpp>
 #include <bl_timeline/timeline.hpp>
 
 #include <QObject>
@@ -28,6 +29,7 @@ public:
         TimelineSnapshot snapshot;  // shared_ptr-backed; safe to copy over
         std::vector<MediaBinItem> mediaBin;
         MediaDecodeSource::Spec plugins;
+        std::vector<bl::NestedSequence> nestedSequences;
     };
 
     explicit ExportWorker(QObject* parent = nullptr);
