@@ -10,6 +10,7 @@ add_library(bl_ui STATIC
     panels/timeline_items.cpp
     panels/timeline_edit_controller.cpp
     panels/clip_edit_controller.cpp
+    panels/timeline_dock.cpp
     panels/preview_panel.cpp
     panels/source_monitor_panel.cpp
     panels/scopes_panel.cpp

@@ -1323,6 +1323,125 @@ TEST(TimelineEditController, cutClipsCopiesAndRemovesInOneStep) {
     EXPECT_EQ(startsOn(f.timeline, kVideo0), (std::vector<int64_t>{20, 60}));
 }
 
+// --- Selection & clipboard refinements (Phase 4) ----------------------------
+
+TEST(TimelineEditController, pasteCrossTrackPastesToTargetTrack) {
+    // When clipboard contains a video clip and we paste targeting an audio
+    // track, the clip should land on the video lane (compatible kind with
+    // room), not be forced to the audio lane.
+    Fixture f;
+    ASSERT_TRUE(f.timeline.addClipToVideoTrack(0, makeClip("a", 0, 10)));
+    // Put something on A1 so it is occupied at frame 0.
+    ASSERT_TRUE(f.timeline.addClipToAudioTrack(0, makeClip("aa", 0, 10)));
+    f.editor.setClipboard({{kVideo0, *f.clip(kVideo0, "a"), {}}});
+
+    // Target A1; source is video, so A1 is occupied → falls through to V1.
+    ASSERT_EQ(f.editor.pasteClips(frames(30), kAudio0), 1);
+    // Should land on V1 at frame 30 (V1 is free at 30).
+    EXPECT_EQ(startsOn(f.timeline, kVideo0), (std::vector<int64_t>{0, 30}));
+    // A1 is unchanged.
+    EXPECT_EQ(startsOn(f.timeline, kAudio0), (std::vector<int64_t>{0}));
+}
+
+TEST(TimelineEditController, pasteGroupedSelectionPreservesGroupLinks) {
+    // Two clips on the same track that are grouped should paste together
+    // with their group link re-established on the new ids.
+    Fixture f;
+    auto* c1 = f.clip(kVideo0, "a");
+    auto* c2 = f.clip(kVideo0, "b");
+    ASSERT_TRUE(f.timeline.addClipToVideoTrack(0, *c1));
+    ASSERT_TRUE(f.timeline.addClipToVideoTrack(0, *c2));
+    ASSERT_TRUE(f.editor.groupClips({{kVideo0, "a"}, {kVideo0, "b"}}));
+
+    // Verify group membership before paste.
+    auto members = f.timeline.sequence().groupMembers("a");
+    EXPECT_EQ(members.size(), 2u);
+
+    // Set clipboard with both grouped clips.
+    f.editor.setClipboard({{kVideo0, *c1, {}}, {kVideo0, *c2, {}}});
+
+    ASSERT_EQ(f.editor.pasteClips(frames(50), kVideo0), 2);
+
+    // Find the pasted clips (they have new ids, but same source/mediaItemId).
+    const auto& vtrack = f.timeline.sequence().videoTracks[0];
+    const Clip* pastedA = nullptr;
+    const Clip* pastedB = nullptr;
+    for (const auto& c : vtrack.clips()) {
+        if (c.source.mediaItemId == "a") pastedA = &c;
+        if (c.source.mediaItemId == "b") pastedB = &c;
+    }
+    ASSERT_NE(pastedA, nullptr);
+    ASSERT_NE(pastedB, nullptr);
+
+    // Verify they are now grouped (same group root).
+    auto pastedMembers = f.timeline.sequence().groupMembers(pastedA->id);
+    EXPECT_EQ(pastedMembers.size(), 2u);
+    EXPECT_TRUE(std::find(pastedMembers.begin(), pastedMembers.end(),
+                          pastedB->id) != pastedMembers.end());
+
+    // Verify offsets are preserved.
+    EXPECT_TIME_EQ(pastedA->timelineStart, frames(50));
+    EXPECT_TIME_EQ(pastedB->timelineStart, frames(70)); // 50+10 (b was at 20, 20-0=20 offset)
+
+    // Undo should remove both pasted clips.
+    f.undoStack.undo();
+    EXPECT_EQ(startsOn(f.timeline, kVideo0), (std::vector<int64_t>{0, 20}));
+}
+
+TEST(TimelineEditController, pasteRefusesLockedTrack) {
+    // A locked track should refuse any paste. The lane-finding should skip
+    // it and find another lane with room.
+    Fixture f;
+    ASSERT_TRUE(f.timeline.addClipToVideoTrack(0, makeClip("a", 0, 10)));
+    // Lock V1.
+    auto& vtrack = f.timeline.sequence().videoTracks[0];
+    vtrack.setLocked(true);
+
+    f.editor.setClipboard({{kVideo0, *f.clip(kVideo0, "a"), {}}});
+    // V1 is locked, so paste should fall through to A1 (audio lane, same
+    // clip has no audio so it won't match there either). We need a second
+    // video track for this to succeed.
+    f.timeline.sequence().addVideoTrack("V2");
+    ASSERT_EQ(f.editor.pasteClips(frames(5), 0), 1); // target flat = 0 (V1 locked)
+    // Should land on V2 at frame 5.
+    const auto& v2clips = f.timeline.sequence().videoTracks[1].clips();
+    ASSERT_EQ(v2clips.size(), 1u);
+    EXPECT_TIME_EQ(v2clips[0].timelineStart, frames(5));
+    // V1 is unchanged.
+    EXPECT_EQ(startsOn(f.timeline, kVideo0), (std::vector<int64_t>{0}));
+}
+
+TEST(TimelineEditController, pasteMultiTrackGroupAcrossVideoAndAudio) {
+    // A video+audio group (linked by group membership) should paste both
+    // clips to their respective lanes.
+    Fixture f;
+    auto* videoClip = f.clip(kVideo0, "vid");
+    auto* audioClip = f.clip(kAudio0, "aud");
+    ASSERT_TRUE(f.timeline.addClipToVideoTrack(0, *videoClip));
+    ASSERT_TRUE(f.timeline.addClipToAudioTrack(0, *audioClip));
+    ASSERT_TRUE(f.editor.groupClips({{kVideo0, "vid"}, {kAudio0, "aud"}}));
+
+    f.editor.setClipboard({{kVideo0, *videoClip, {}}, {kAudio0, *audioClip, {}}});
+    ASSERT_EQ(f.editor.pasteClips(frames(40), kVideo0), 2);
+
+    const auto& vtrack = f.timeline.sequence().videoTracks[0];
+    const auto& atrack = f.timeline.sequence().audioTracks[0];
+    const Clip* pv = nullptr, *pa = nullptr;
+    for (const auto& c : vtrack.clips())
+        if (c.source.mediaItemId == "vid") pv = &c;
+    for (const auto& c : atrack.clips())
+        if (c.source.mediaItemId == "aud") pa = &c;
+    ASSERT_NE(pv, nullptr);
+    ASSERT_NE(pa, nullptr);
+    EXPECT_TIME_EQ(pv->timelineStart, frames(40));
+    EXPECT_TIME_EQ(pa->timelineStart, frames(40));
+
+    // They should remain grouped.
+    auto members = f.timeline.sequence().groupMembers(pv->id);
+    EXPECT_EQ(members.size(), 2u);
+    EXPECT_TRUE(std::find(members.begin(), members.end(), pa->id) != members.end());
+}
+
 // --- Subtitle import (Phase 7) ---------------------------------------------
 
 namespace {
