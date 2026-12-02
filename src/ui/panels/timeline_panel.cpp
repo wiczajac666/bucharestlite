@@ -898,6 +898,23 @@ void TimelineView::mousePressEvent(QMouseEvent* event) {
     marqueeItem_->setZValue(120);
 }
 
+void TimelineView::mouseDoubleClickEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton) {
+        const QPointF scenePos = mapToScene(event->pos());
+        if (const ClipItem* item = clipItemAt(scenePos)) {
+            if (item->clip().nestedSequenceId) {
+                // Nested clip: open its sub-sequence in a timeline tab. This is
+                // view navigation, not a model edit, so no undo step.
+                event->accept();
+                emit host_->openNestedSequenceRequested(
+                    *item->clip().nestedSequenceId);
+                return;
+            }
+        }
+    }
+    QGraphicsView::mouseDoubleClickEvent(event);
+}
+
 void TimelineView::mouseMoveEvent(QMouseEvent* event) {
     if (mode_ == Mode::None) {
         updateHoverCursor(mapToScene(event->pos()));
@@ -2806,8 +2823,8 @@ TimelinePanel::TimelinePanel(ProjectController* controller, QWidget* parent)
             header_, &TrackHeader::setScrollOffset);
 
     if (controller_) {
-        editor_.reset(controller_->timeline(), controller_->undoStack());
-        mixer_.reset(controller_->timeline(), controller_->undoStack());
+        editor_.reset(activeTimeline(), controller_->undoStack());
+        mixer_.reset(activeTimeline(), controller_->undoStack());
         connect(controller_, &ProjectController::projectChanged,
                 this, &TimelinePanel::onDocumentChanged);
         connect(controller_, &ProjectController::undoChanged,
@@ -2818,16 +2835,45 @@ TimelinePanel::TimelinePanel(ProjectController* controller, QWidget* parent)
     onDocumentChanged();
 }
 
+bl::Timeline& TimelinePanel::activeTimeline() {
+    return boundTimeline_ ? *boundTimeline_ : controller_->timeline();
+}
+
+const bl::Timeline& TimelinePanel::activeTimeline() const {
+    return boundTimeline_ ? *boundTimeline_ : controller_->timeline();
+}
+
+void TimelinePanel::bindSequence(const bl::Sequence& sequence) {
+    boundTimeline_ = std::make_unique<bl::Timeline>(sequence);
+    if (controller_) {
+        editor_.reset(*boundTimeline_, controller_->undoStack());
+        mixer_.reset(*boundTimeline_, controller_->undoStack());
+    }
+    rebuildFromModel();
+}
+
+std::unique_ptr<bl::Timeline> TimelinePanel::takeBoundTimeline() {
+    if (!boundTimeline_) return nullptr;
+    // Point the controllers back at the project timeline before the bound
+    // Timeline changes owner; the panel may outlive the tab for one event loop
+    // turn (deleteLater).
+    if (controller_) {
+        editor_.reset(controller_->timeline(), controller_->undoStack());
+        mixer_.reset(controller_->timeline(), controller_->undoStack());
+    }
+    return std::move(boundTimeline_);
+}
+
 void TimelinePanel::onDocumentChanged() {
     if (!controller_ || !editor_.valid()) return;
-    editor_.reset(controller_->timeline(), controller_->undoStack());
-    mixer_.reset(controller_->timeline(), controller_->undoStack());
+    editor_.reset(activeTimeline(), controller_->undoStack());
+    mixer_.reset(activeTimeline(), controller_->undoStack());
     rebuildFromModel();
     emit timelineChanged();
 }
 
 const bl::Sequence& TimelinePanel::sequence() const {
-    return controller_->timeline().sequence();
+    return activeTimeline().sequence();
 }
 
 qreal TimelinePanel::xForTime(const bl::Time& t) const {
@@ -3525,7 +3571,7 @@ int TimelinePanel::copySelection() {
         TimelineEditController::ClipboardEntry ce{entry.second->flatTrack(),
                                                  entry.second->clip(), {}};
         for (const bl::ClipId& peer :
-             controller_->timeline().sequence().groupMembers(entry.first)) {
+             activeTimeline().sequence().groupMembers(entry.first)) {
             ce.groupPeerIds.push_back(peer);
         }
         entries.push_back(std::move(ce));
@@ -3551,7 +3597,7 @@ int TimelinePanel::cutSelection() {
                                                  entry.second->clip(), {}};
         // Capture group peers before the clips are removed (cut deletes them).
         for (const bl::ClipId& peer :
-             controller_->timeline().sequence().groupMembers(entry.first)) {
+             activeTimeline().sequence().groupMembers(entry.first)) {
             ce.groupPeerIds.push_back(peer);
         }
         entries.push_back(std::move(ce));
@@ -4318,7 +4364,7 @@ bool TimelinePanel::setTrackCollapsed(int flat, bool collapsed) {
 void TimelinePanel::previewTrackHeight(int flat, int height) {
     if (!controller_ || flat < 0) return;
     height = std::clamp(height, 18, 200);
-    bl::Sequence& seq = controller_->timeline().sequence();
+    bl::Sequence& seq = activeTimeline().sequence();
     if (flat >= editor_.trackCount(seq)) return;
     if (editor_.isVideoTrack(seq, flat)) {
         seq.videoTracks[static_cast<size_t>(flat)].setHeight(height);
@@ -4333,7 +4379,7 @@ void TimelinePanel::previewTrackHeight(int flat, int height) {
 
 void TimelinePanel::commitTrackHeightResize(int flat, int startHeight) {
     if (!controller_ || flat < 0) return;
-    bl::Sequence& seq = controller_->timeline().sequence();
+    bl::Sequence& seq = activeTimeline().sequence();
     if (flat >= editor_.trackCount(seq)) return;
 
     int finalHeight = startHeight;
@@ -4511,7 +4557,7 @@ std::optional<bool> TimelinePanel::clipProxyOverride(const bl::ClipId& id) const
 
 std::string TimelinePanel::mediaItemIdForClip(const bl::ClipId& id) const {
     if (!controller_) return {};
-    const bl::Sequence& seq = controller_->timeline().sequence();
+    const bl::Sequence& seq = activeTimeline().sequence();
     auto lookup = [&id](const auto& tracks) -> std::string {
         for (const auto& track : tracks) {
             const auto index = track.findClipById(id);

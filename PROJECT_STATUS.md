@@ -219,8 +219,9 @@ tests, a green `ctest --preset linux-release`, doc updates and a commit.
 ## v2.0 (in progress)
 
 Plan and live task database: `PLAN_V2.0.md`, `docs/ORCHESTRATOR_STATE.md`.
-Current gate: **Gate V2.1 not signed off** — nested-tab implementation is green
-but its offscreen tests/persistence criteria are still open.
+Current gate: **Gate V2.1 signed off** — the nested-sequence tabbed UI meets its
+acceptance criteria (`TimelineTabs.*`, tab persistence, `Ctrl+Tab`, breadcrumb).
+Next focus: V2.1.2 plugin loading.
 
 - [x] **v2 foundation batch** — landed the current working tree after a green
   release gate (`linux-release`: **1092/1092**, 5 GL skips). Contents:
@@ -244,4 +245,24 @@ but its offscreen tests/persistence criteria are still open.
     and `TitleSpec` mapping.
   - **Auto-subtitles UI** — `File → Auto-Generate Subtitles…` dialog; the
     generator backend is a documented stub (no Whisper/VOSK yet).
+
+- [x] **V2.1.1 — Nested sequences tabbed UI (Done)** — closing the milestone's
+  acceptance criteria:
+  - **Per-tab model.** `TimelinePanel::bindSequence()` gives every sub-sequence
+    tab its own `Timeline`, so opening a nested sequence no longer replaces the
+    project's main timeline; undo commands stay bound to the tab's timeline.
+  - **Tab lifecycle.** Double-clicking a nested clip opens its tab; the tab bar
+    now actually closes tabs (Qt close buttons + context menu), the main tab has
+    no close button and cannot be removed, and unnesting a clip closes the
+    editor tab for the referenced sequence.
+  - **Navigation.** `Ctrl+Tab` / `Ctrl+Shift+Tab` (registered as
+    `timeline.next_tab` / `timeline.previous_tab`) cycle every open tab without
+    stealing shortcuts from a focused text editor. A `sequenceBreadcrumb`
+    button returns to the parent sequence (walking nested parents).
+  - **Persistence.** `timeline/openSequences` and `timeline/activeSequence`
+    are written on every tab change and in `persistLayout()`, and restored when
+    a project is first opened (or a different project file is adopted). Ids
+    missing from the nested-sequence store are ignored.
+  - **Tests.** 13 new offscreen `TimelineTabs.*` tests. Full suite
+    **1105/1105 green** (5 GL skips).
 

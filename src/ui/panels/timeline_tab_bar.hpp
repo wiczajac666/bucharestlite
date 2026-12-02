@@ -13,9 +13,10 @@ namespace bl::ui {
 //   - One tab per open sub-sequence (NestedSequence), identified by the
 //     sub-sequence's id.
 // Tabs are closeable. Closing a sub-sequence tab hides that sub-sequence's
-// TimelinePanel; closing the main tab switches to the first available
-// sub-sequence tab (or stays on the main one if nothing is open).
-// A context menu on sub-sequence tabs offers "Unnest sequence".
+// TimelinePanel. The main sequence tab (index 0) has no close button and
+// cannot be removed.
+// A context menu on sub-sequence tabs offers "Close Sequence" and
+// "Unnest Sequence".
 // ---------------------------------------------------------------------------
 class TimelineTabBar : public QTabBar {
     Q_OBJECT
@@ -26,7 +27,7 @@ public:
     int addSequenceTab(const std::string& sequenceId,
                        const QString& displayName);
 
-    // Removes a sub-sequence tab (or the main tab when sub == "").
+    // Removes a sub-sequence tab. The main tab is never removed.
     void removeSequenceTab(const std::string& sequenceId);
 
     // Returns the sequence id of the tab at `index`, or "" for the main tab.
@@ -41,8 +42,9 @@ signals:
     void closeSequenceRequested(const std::string& sequenceId);
     // Fired when a sub-sequence tab is double-clicked (open/edit).
     void tabDoubleClicked(int index);
-    // Fired when a context menu action is triggered (e.g. unnest).
-    void tabContextMenu(const std::string& sequenceId);
+    // Fired when the tab's context menu asks to unnest its sequence. The dock
+    // treats this as a request to tear the tab down.
+    void unnestSequenceRequested(const std::string& sequenceId);
 
 protected:
     void mouseDoubleClickEvent(QMouseEvent* event) override;

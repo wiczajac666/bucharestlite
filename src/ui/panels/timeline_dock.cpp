@@ -4,13 +4,51 @@
 #include "panels/timeline_tab_bar.hpp"
 
 #include <QCloseEvent>
+#include <QHBoxLayout>
 #include <QLayout>
 #include <QMessageBox>
+#include <QSignalBlocker>
+#include <QToolButton>
 
+#include <algorithm>
 #include <atomic>
 #include <bl_core/time.hpp>
 
 namespace bl::ui {
+
+namespace {
+
+// Finds `clipId` anywhere in `sequence` (video or audio tracks).
+const bl::Clip* findClipInSequence(const bl::Sequence& sequence,
+                                   const bl::ClipId& clipId) {
+    for (const auto& track : sequence.videoTracks) {
+        const auto index = track.findClipById(clipId);
+        if (index) return &track.clips()[*index];
+    }
+    for (const auto& track : sequence.audioTracks) {
+        const auto index = track.findClipById(clipId);
+        if (index) return &track.clips()[*index];
+    }
+    return nullptr;
+}
+
+bool sequenceReferences(const bl::Sequence& sequence,
+                        const std::string& nestedId) {
+    const auto references = [&nestedId](const auto& tracks) {
+        for (const auto& track : tracks) {
+            for (const auto& clip : track.clips()) {
+                if (clip.nestedSequenceId && *clip.nestedSequenceId == nestedId) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    return references(sequence.videoTracks) ||
+           references(sequence.audioTracks);
+}
+
+} // namespace
 
 TimelineDock::TimelineDock(ProjectController* controller, QWidget* parent)
     : QWidget(parent),
@@ -18,75 +56,55 @@ TimelineDock::TimelineDock(ProjectController* controller, QWidget* parent)
       stacked_(new QStackedWidget(this)),
       activePanel_(nullptr),
       controller_(controller) {
+    tabBar_->setObjectName(QStringLiteral("timelineTabBar"));
+
+    breadcrumb_ = new QToolButton(this);
+    breadcrumb_->setObjectName(QStringLiteral("sequenceBreadcrumb"));
+    breadcrumb_->setAutoRaise(true);
+    breadcrumb_->setVisible(false);
+    breadcrumb_->setToolTip(tr("Back to the parent sequence"));
+    breadcrumb_->setAccessibleName(tr("Back to parent sequence"));
+    connect(breadcrumb_, &QToolButton::clicked, this,
+            &TimelineDock::returnToParent);
+
+    auto* tabRow = new QHBoxLayout;
+    tabRow->setContentsMargins(0, 0, 0, 0);
+    tabRow->setSpacing(4);
+    tabRow->addWidget(breadcrumb_);
+    tabRow->addWidget(tabBar_, 1);
+
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    layout->addWidget(tabBar_);
+    layout->addLayout(tabRow);
     layout->addWidget(stacked_);
 
     tabBar_->addSequenceTab("", tr("Timeline"));
-    TimelinePanel* mainPanel = new TimelinePanel(controller_, this);
-    mainPanel->setTimelineState(editState_);
-    stacked_->addWidget(mainPanel);
-    activePanel_ = mainPanel;
-
-    connect(mainPanel, &TimelinePanel::playheadChanged, this,
-            &TimelineDock::playheadChanged);
-    connect(mainPanel, &TimelinePanel::selectionChanged, this,
-            &TimelineDock::selectionChanged);
-    connect(mainPanel, &TimelinePanel::timelineChanged, this,
-            &TimelineDock::timelineChanged);
-    connect(mainPanel, &TimelinePanel::activeTrackChanged, this,
-            &TimelineDock::activeTrackChanged);
-    connect(mainPanel, &TimelinePanel::laneOrderChanged, this,
-            [this](timeline_geometry::LaneOrder order) {
-                emit laneOrderChanged(order);
-            });
-    connect(mainPanel, &TimelinePanel::timelineStateChanged, this,
-            &TimelineDock::timelineStateChanged);
-    connect(mainPanel, &TimelinePanel::useProxiesChanged, this,
-            &TimelineDock::useProxiesChanged);
-    connect(mainPanel, &TimelinePanel::zoneChanged, this,
-            &TimelineDock::zoneChanged);
-    connect(mainPanel, &TimelinePanel::clipProxyOverrideChanged, this,
-            &TimelineDock::clipProxyOverrideChanged);
-    connect(mainPanel, &TimelinePanel::editTitleRequested, this,
-            &TimelineDock::editTitleRequested);
+    mainPanel_ = new TimelinePanel(controller_, this);
+    mainPanel_->setTimelineState(editState_);
+    stacked_->addWidget(mainPanel_);
+    activePanel_ = mainPanel_;
+    activeSequenceId_.clear();
+    connectPanel(mainPanel_);
 
     connect(tabBar_, &TimelineTabBar::closeSequenceRequested, this,
             [this](const std::string& sequenceId) {
                 closeSequence(sequenceId);
             });
+    connect(tabBar_, &TimelineTabBar::unnestSequenceRequested, this,
+            &TimelineDock::unnestSequence);
     connect(tabBar_, &QTabBar::currentChanged, this,
             &TimelineDock::onTabChanged);
     connect(tabBar_, &TimelineTabBar::tabDoubleClicked, this,
             [this](int index) {
-                std::string seqId = tabBar_->sequenceIdForTab(index);
-                if (!seqId.empty()) emit tabOpened(seqId);
-            });
-    connect(tabBar_, &TimelineTabBar::tabContextMenu, this,
-            [this](const std::string& seqId) {
-                openNestedSequence(seqId);
+                const std::string seqId = tabBar_->sequenceIdForTab(index);
+                if (!seqId.empty()) openNestedSequence(seqId);
             });
 }
 
 TimelineDock::~TimelineDock() = default;
 
-TimelinePanel* TimelineDock::openSequence(
-    const std::string& sequenceId, const QString& displayName) {
-    auto it = panels_.find(sequenceId);
-    if (it != panels_.end()) {
-        tabBar_->setCurrentIndex(tabBar_->tabIndexForSequence(sequenceId));
-        return it->second;
-    }
-
-    TimelinePanel* panel = new TimelinePanel(controller_, this);
-    panel->setTimelineState(editState_);
-
-    int idx = tabBar_->addSequenceTab(sequenceId, displayName);
-    stacked_->addWidget(panel);
-    panels_[sequenceId] = panel;
-
+void TimelineDock::connectPanel(TimelinePanel* panel) {
     connect(panel, &TimelinePanel::playheadChanged, this,
             &TimelineDock::playheadChanged);
     connect(panel, &TimelinePanel::selectionChanged, this,
@@ -109,31 +127,115 @@ TimelinePanel* TimelineDock::openSequence(
             &TimelineDock::clipProxyOverrideChanged);
     connect(panel, &TimelinePanel::editTitleRequested, this,
             &TimelineDock::editTitleRequested);
+    connect(panel, &TimelinePanel::openNestedSequenceRequested, this,
+            &TimelineDock::openNestedSequence);
+}
 
-    setActivePanel(panel);
+void TimelineDock::persistSequenceToStore(const std::string& sequenceId) {
+    if (sequenceId.empty() || !controller_) return;
+    auto it = panels_.find(sequenceId);
+    if (it == panels_.end() || !it->second) return;
+
+    auto store = bl::loadNestedSequences(controller_->project().extensions);
+    bool found = false;
+    for (auto& ns : store) {
+        if (ns.id == sequenceId) {
+            ns.sequence = it->second->sequence();
+            found = true;
+            break;
+        }
+    }
+    if (found) {
+        bl::storeNestedSequences(controller_->project().extensions, store);
+    }
+}
+
+TimelinePanel* TimelineDock::openSequence(const std::string& sequenceId,
+                                          const QString& displayName) {
+    (void)displayName;
+    if (sequenceId.empty() || !hasSequence(sequenceId)) {
+        if (!sequenceId.empty()) openNestedSequence(sequenceId);
+        if (hasSequence(sequenceId)) return panels_[sequenceId];
+        switchToSequence(std::string());
+        return mainPanel_;
+    }
+    switchToSequence(sequenceId);
+    return panels_[sequenceId];
+}
+
+void TimelineDock::openNestedSequence(const std::string& sequenceId) {
+    if (sequenceId.empty()) return;
+    if (hasSequence(sequenceId)) {
+        switchToSequence(sequenceId);
+        return;
+    }
+    auto ext = bl::loadNestedSequences(controller_->project().extensions);
+    const bl::NestedSequence* ns = nullptr;
+    for (const auto& s : ext) {
+        if (s.id == sequenceId) {
+            ns = &s;
+            break;
+        }
+    }
+    if (!ns) return;
+
+    TimelinePanel* panel = new TimelinePanel(controller_, this);
+    panel->setTimelineState(editState_);
+    // The panel owns its own Timeline copy: the project timeline is never
+    // replaced while a sub-sequence tab is active.
+    panel->bindSequence(ns->sequence);
+
+    int idx = tabBar_->addSequenceTab(
+        sequenceId,
+        QString::fromStdString(ns->sequence.name.empty() ? "Sub-sequence"
+                                                        : ns->sequence.name));
+    stacked_->addWidget(panel);
+    panels_[sequenceId] = panel;
+    connectPanel(panel);
+    connect(panel, &TimelinePanel::timelineChanged, this,
+            [this, sequenceId] { persistSequenceToStore(sequenceId); });
+
     tabBar_->setCurrentIndex(idx);
+    if (activeSequenceId_ != sequenceId) onTabChanged(idx);
     emit tabOpened(sequenceId);
-    return panel;
 }
 
 void TimelineDock::closeSequence(const std::string& sequenceId) {
+    closeSequenceInternal(sequenceId, true);
+}
+
+void TimelineDock::closeSequenceInternal(const std::string& sequenceId,
+                                         bool persist) {
+    if (sequenceId.empty()) return;
     auto it = panels_.find(sequenceId);
     if (it == panels_.end()) return;
 
     TimelinePanel* panel = it->second;
+    const bool wasActive = activeSequenceId_ == sequenceId;
+    const int removedIndex = tabBar_->tabIndexForSequence(sequenceId);
+    if (wasActive && persist) persistSequenceToStore(sequenceId);
+
+    if (std::unique_ptr<bl::Timeline> retired = panel->takeBoundTimeline()) {
+        retired_.push_back(std::move(retired));
+    }
     panels_.erase(it);
     stacked_->removeWidget(panel);
-    tabBar_->removeSequenceTab(sequenceId);
+
+    {
+        const QSignalBlocker blocker(tabBar_);
+        tabBar_->removeSequenceTab(sequenceId);
+        if (wasActive) {
+            const int next =
+                std::clamp(removedIndex, 0, tabBar_->count() - 1);
+            tabBar_->setCurrentIndex(next);
+        }
+    }
     panel->deleteLater();
 
-    if (activePanel_ == panel) {
-        if (!panels_.empty()) {
-            int newIdx = stacked_->currentIndex();
-            if (newIdx >= tabBar_->count()) newIdx = tabBar_->count() - 1;
-            tabBar_->setCurrentIndex(newIdx);
-        } else {
-            tabBar_->setCurrentIndex(0);
-        }
+    if (wasActive) {
+        // Switch away from the removed sequence even when QTabBar did not emit
+        // (the fallback index can equal the old current index after removal).
+        onTabChanged(tabBar_->currentIndex());
     }
 }
 
@@ -141,13 +243,139 @@ bool TimelineDock::hasSequence(const std::string& sequenceId) const {
     return panels_.find(sequenceId) != panels_.end();
 }
 
+TimelinePanel* TimelineDock::panelForSequence(
+    const std::string& sequenceId) const {
+    if (sequenceId.empty()) return mainPanel_;
+    auto it = panels_.find(sequenceId);
+    return it == panels_.end() ? nullptr : it->second;
+}
+
+QStringList TimelineDock::openSequenceIds() const {
+    QStringList ids;
+    for (int i = 1; i < tabBar_->count(); ++i) {
+        const std::string id = tabBar_->sequenceIdForTab(i);
+        if (!id.empty()) ids.append(QString::fromStdString(id));
+    }
+    return ids;
+}
+
 void TimelineDock::switchToSequence(const std::string& sequenceId) {
-    if (sequenceId.empty()) {
-        tabBar_->setCurrentIndex(0);
+    const int idx = sequenceId.empty()
+                        ? 0
+                        : tabBar_->tabIndexForSequence(sequenceId);
+    if (idx < 0) return;
+    if (tabBar_->currentIndex() == idx) {
+        onTabChanged(idx);
+    } else {
+        tabBar_->setCurrentIndex(idx);
+    }
+}
+
+void TimelineDock::cycleTab(int delta) {
+    const int count = tabBar_->count();
+    if (count <= 1) return;
+    int idx = (tabBar_->currentIndex() + delta) % count;
+    if (idx < 0) idx += count;
+    tabBar_->setCurrentIndex(idx);
+}
+
+void TimelineDock::unnestSequence(const std::string& sequenceId) {
+    closeSequence(sequenceId);
+}
+
+std::string TimelineDock::parentSequenceId(
+    const std::string& sequenceId) const {
+    if (sequenceId.empty() || !controller_) return {};
+    // A sequence nested directly in the main timeline has the main sequence as
+    // its parent.
+    if (sequenceReferences(controller_->timeline().sequence(), sequenceId)) {
+        return {};
+    }
+    const auto store = bl::loadNestedSequences(controller_->project().extensions);
+    for (const auto& ns : store) {
+        if (ns.id == sequenceId) continue;
+        if (sequenceReferences(ns.sequence, sequenceId)) return ns.id;
+    }
+    return {};
+}
+
+void TimelineDock::returnToParent() {
+    if (activeSequenceId_.empty()) return;
+    const std::string parent = parentSequenceId(activeSequenceId_);
+    if (parent.empty()) {
+        switchToSequence(std::string());
         return;
     }
-    int idx = tabBar_->tabIndexForSequence(sequenceId);
-    if (idx >= 0) tabBar_->setCurrentIndex(idx);
+    if (!hasSequence(parent)) openNestedSequence(parent);
+    switchToSequence(parent);
+}
+
+void TimelineDock::closeAllSequences() {
+    const QStringList ids = openSequenceIds();
+    for (const QString& id : ids) closeSequence(id.toStdString());
+    switchToSequence(std::string());
+}
+
+void TimelineDock::restoreSequences(const QStringList& sequenceIds,
+                                    const QString& activeId) {
+    if (!controller_) return;
+    // The project document may just have been replaced; do not mirror the old
+    // tabs back into the new store on the way out.
+    const QStringList ids = openSequenceIds();
+    for (const QString& id : ids) {
+        closeSequenceInternal(id.toStdString(), false);
+    }
+    switchToSequence(std::string());
+
+    const auto store = bl::loadNestedSequences(controller_->project().extensions);
+    const auto exists = [&store](const std::string& id) {
+        return std::any_of(store.begin(), store.end(),
+                           [&id](const bl::NestedSequence& ns) {
+                               return ns.id == id;
+                           });
+    };
+
+    for (const QString& id : sequenceIds) {
+        const std::string sequenceId = id.toStdString();
+        if (sequenceId.empty() || hasSequence(sequenceId)) continue;
+        if (!exists(sequenceId)) continue; // stale id: ignore
+        openNestedSequence(sequenceId);
+    }
+
+    const std::string active = activeId.toStdString();
+    if (!active.empty() && hasSequence(active)) {
+        switchToSequence(active);
+    } else {
+        switchToSequence(std::string());
+    }
+}
+
+void TimelineDock::updateBreadcrumb() {
+    if (!breadcrumb_) return;
+    if (activeSequenceId_.empty()) {
+        breadcrumb_->setVisible(false);
+        return;
+    }
+
+    const std::string parent = parentSequenceId(activeSequenceId_);
+    QString label = tr("Timeline");
+    if (!parent.empty()) {
+        label = tr("Sub-sequence");
+        const auto store =
+            controller_ ? bl::loadNestedSequences(controller_->project().extensions)
+                        : std::vector<bl::NestedSequence>{};
+        for (const auto& ns : store) {
+            if (ns.id == parent) {
+                if (!ns.sequence.name.empty()) {
+                    label = QString::fromStdString(ns.sequence.name);
+                }
+                break;
+            }
+        }
+    }
+    breadcrumb_->setText(QStringLiteral("\u2190 %1").arg(label));
+    breadcrumb_->setToolTip(tr("Back to parent sequence (%1)").arg(label));
+    breadcrumb_->setVisible(true);
 }
 
 void TimelineDock::setPlayhead(const bl::Time& t) {
@@ -156,9 +384,8 @@ void TimelineDock::setPlayhead(const bl::Time& t) {
 
 void TimelineDock::setAllEditState(const TimelineState& state) {
     editState_ = state;
-    for (auto& [id, panel] : panels_) {
+    for (auto& [id, panel] : panels_)
         panel->setTimelineState(state);
-    }
 }
 
 void TimelineDock::onDocumentChanged() {
@@ -347,60 +574,26 @@ std::string TimelineDock::nestSelectedClips(const QString& name) {
     if (it != existing.end()) existing.erase(it);
     existing.push_back(*ns);
     bl::storeNestedSequences(ext, existing);
+    persistSequenceToStore(activeSequenceId_);
     return nsId;
 }
 
 bool TimelineDock::unnestClip(const bl::ClipId& id) {
     if (!activePanel_ || !controller_) return false;
     auto& seq = const_cast<bl::Sequence&>(activePanel_->sequence());
+    // Remember which sub-sequence the clip referenced so its tab can be
+    // closed once the clip no longer exists (the tab is just an editor view).
+    std::string nestedId;
+    if (const bl::Clip* clip = findClipInSequence(seq, id)) {
+        if (clip->nestedSequenceId) nestedId = *clip->nestedSequenceId;
+    }
     auto ext = bl::loadNestedSequences(controller_->project().extensions);
     bool ok = bl::unnestClip(seq, id, ext);
-    return ok;
-}
-
-void TimelineDock::openNestedSequence(const std::string& sequenceId) {
-    if (sequenceId.empty() || hasSequence(sequenceId)) return;
-    auto ext = bl::loadNestedSequences(controller_->project().extensions);
-    const bl::NestedSequence* ns = nullptr;
-    for (const auto& s : ext) {
-        if (s.id == sequenceId) { ns = &s; break; }
+    if (ok) {
+        persistSequenceToStore(activeSequenceId_);
+        if (!nestedId.empty()) closeSequence(nestedId);
     }
-    if (!ns) return;
-    TimelinePanel* panel = new TimelinePanel(controller_, this);
-    int idx = tabBar_->addSequenceTab(sequenceId,
-        QString::fromStdString(ns->sequence.name.empty() ? "Sub-sequence" : ns->sequence.name));
-    stacked_->addWidget(panel);
-    panels_[sequenceId] = panel;
-
-    controller_->timeline() = bl::Timeline(ns->sequence);
-    panel->rebuildFromModel();
-
-    connect(panel, &TimelinePanel::playheadChanged, this,
-            &TimelineDock::playheadChanged);
-    connect(panel, &TimelinePanel::selectionChanged, this,
-            &TimelineDock::selectionChanged);
-    connect(panel, &TimelinePanel::timelineChanged, this,
-            &TimelineDock::timelineChanged);
-    connect(panel, &TimelinePanel::activeTrackChanged, this,
-            &TimelineDock::activeTrackChanged);
-    connect(panel, &TimelinePanel::laneOrderChanged, this,
-            [this](timeline_geometry::LaneOrder order) {
-                emit laneOrderChanged(order);
-            });
-    connect(panel, &TimelinePanel::timelineStateChanged, this,
-            &TimelineDock::timelineStateChanged);
-    connect(panel, &TimelinePanel::useProxiesChanged, this,
-            &TimelineDock::useProxiesChanged);
-    connect(panel, &TimelinePanel::zoneChanged, this,
-            &TimelineDock::zoneChanged);
-    connect(panel, &TimelinePanel::clipProxyOverrideChanged, this,
-            &TimelineDock::clipProxyOverrideChanged);
-    connect(panel, &TimelinePanel::editTitleRequested, this,
-            &TimelineDock::editTitleRequested);
-
-    tabBar_->setCurrentIndex(idx);
-    setActivePanel(panel);
-    emit tabOpened(sequenceId);
+    return ok;
 }
 
 std::vector<NestedSequence> TimelineDock::nestedSequences() const {
@@ -409,34 +602,20 @@ std::vector<NestedSequence> TimelineDock::nestedSequences() const {
 }
 
 void TimelineDock::setMainTimeline(const bl::Timeline& timeline) {
-    if (controller_ && stacked_->count() > 0 && stacked_->widget(0)->metaObject()->className() == QLatin1String("QWidget")) {
-        QWidget* placeholder = stacked_->widget(0);
-        TimelinePanel* panel = new TimelinePanel(controller_, this);
-        panel->setTimelineState(editState_);
-        controller_->timeline() = timeline;
-        panel->rebuildFromModel();
-        stacked_->removeWidget(placeholder);
-        stacked_->addWidget(panel);
-        delete placeholder;
-        setActivePanel(panel);
-        tabBar_->setCurrentIndex(0);
-    }
-}
-
-void TimelineDock::setActivePanel(TimelinePanel* panel) {
-    activePanel_ = panel;
-}
-
-void TimelineDock::onTabCloseRequested(const std::string& sequenceId) {
-    closeSequence(sequenceId);
+    if (!controller_) return;
+    controller_->timeline() = timeline;
+    if (mainPanel_) mainPanel_->rebuildFromModel();
 }
 
 void TimelineDock::onTabChanged(int index) {
-    if (index >= 0 && index < stacked_->count()) {
-        QWidget* w = stacked_->widget(index);
-        if (auto* panel = qobject_cast<TimelinePanel*>(w)) {
-            activePanel_ = panel;
+    const std::string sequenceId = tabBar_->sequenceIdForTab(index);
+    if (TimelinePanel* panel = panelForSequence(sequenceId)) {
+        activePanel_ = panel;
+        activeSequenceId_ = sequenceId;
+        if (stacked_->indexOf(panel) >= 0) {
+            stacked_->setCurrentWidget(panel);
         }
+        updateBreadcrumb();
     }
     emit tabChanged();
 }

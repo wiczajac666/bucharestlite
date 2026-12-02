@@ -26,6 +26,7 @@
 #include <nlohmann/json.hpp>
 #include <filesystem>
 
+#include <QAbstractSpinBox>
 #include <QAction>
 #include <QSignalBlocker>
 #include <QApplication>
@@ -44,10 +45,12 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMetaObject>
+#include <QPlainTextEdit>
 #include <QScreen>
 #include <QSettings>
 #include <QStatusBar>
 #include <QStringList>
+#include <QTextEdit>
 #include <QThread>
 #include <QToolBar>
 #include <QVBoxLayout>
@@ -77,6 +80,12 @@ constexpr const char* kShowClipLabelsKey = "timeline/showClipLabels";
 constexpr const char* kShowMarkerCommentsKey = "timeline/showMarkerComments";
 constexpr const char* kShowFramesKey = "timeline/showFrames";
 constexpr const char* kVerticalZoomKey = "timeline/verticalZoom";
+// View state for the nested-sequence tabs (not project/undo state).
+constexpr const char* kOpenSequencesKey = "timeline/openSequences";
+constexpr const char* kActiveSequenceKey = "timeline/activeSequence";
+// Nested-sequence ids are project-local, so the persisted tab set is only
+// restored for the project file it was saved from.
+constexpr const char* kSequencesProjectKey = "timeline/openSequencesProject";
 
 QString untitledTitle() {
     return QStringLiteral("Untitled");
@@ -329,6 +338,13 @@ void MainWindow::buildDocks() {
             [this](timeline_geometry::LaneOrder order) {
                 settings_->setValue(kLaneOrderKey, static_cast<int>(order));
             });
+
+    // Persist the open nested-sequence tabs and the active tab immediately, so
+    // the next session can restore them (view state only, never undoable).
+    connect(timelineDock_, &TimelineDock::tabOpened, this,
+            [this](const std::string&) { persistSequenceTabs(); });
+    connect(timelineDock_, &TimelineDock::tabChanged, this,
+            [this] { persistSequenceTabs(); });
 
     // Persist the edit state (mode + insert/overwrite + ripple + snap) on every
     // change so it survives even an abnormal shutdown.
@@ -1186,6 +1202,32 @@ void MainWindow::buildActions() {
                    tr("Previous Marker"),
                    QKeySequence(Qt::Key_BracketLeft));
 
+    // Ctrl+Tab / Ctrl+Shift+Tab cycle the open nested-sequence tabs. The
+    // handlers are guarded so a focused text editor keeps printable shortcuts
+    // (see timelineTabShortcutAllowed).
+    nextTimelineTabAction_ = new QAction(tr("Next Timeline Tab"), this);
+    nextTimelineTabAction_->setObjectName(
+        QStringLiteral("actionNextTimelineTab"));
+    connect(nextTimelineTabAction_, &QAction::triggered, this, [this] {
+        if (!timelineDock_ || !timelineTabShortcutAllowed()) return;
+        timelineDock_->cycleTab(1);
+    });
+    registerAction(nextTimelineTabAction_, "timeline.next_tab",
+                   tr("Next Timeline Tab"),
+                   QKeySequence(Qt::CTRL | Qt::Key_Tab));
+
+    previousTimelineTabAction_ =
+        new QAction(tr("Previous Timeline Tab"), this);
+    previousTimelineTabAction_->setObjectName(
+        QStringLiteral("actionPreviousTimelineTab"));
+    connect(previousTimelineTabAction_, &QAction::triggered, this, [this] {
+        if (!timelineDock_ || !timelineTabShortcutAllowed()) return;
+        timelineDock_->cycleTab(-1);
+    });
+    registerAction(previousTimelineTabAction_, "timeline.previous_tab",
+                   tr("Previous Timeline Tab"),
+                   QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab));
+
     showMarkerCommentsAction_ =
         new QAction(tr("Show Marker Comments"), this);
     showMarkerCommentsAction_->setObjectName(
@@ -1389,6 +1431,9 @@ void MainWindow::buildMenuAndToolbar() {
     viewMenu->addAction(lightThemeAction_);
 
     auto* timelineMenu = menuBar()->addMenu(tr("&Timeline"));
+    timelineMenu->addAction(nextTimelineTabAction_);
+    timelineMenu->addAction(previousTimelineTabAction_);
+    timelineMenu->addSeparator();
     timelineMenu->addAction(cutAction_);
     timelineMenu->addAction(copyAction_);
     timelineMenu->addAction(pasteAction_);
@@ -1912,6 +1957,18 @@ void MainWindow::connectController() {
     connect(controller_, &ProjectController::projectChanged, this, &MainWindow::syncThumbnailJobs);
     // New imports (and finished proxy jobs) can make more media eligible.
     connect(controller_, &ProjectController::projectChanged, this, &MainWindow::syncProxyJobs);
+    // Restore the persisted tab set once a project is first available, or when
+    // a different project file is adopted. Ordinary edits/renames keep the
+    // current tabs untouched.
+    connect(controller_, &ProjectController::projectChanged, this, [this] {
+        const bool open = controller_->isOpen();
+        const QString path = controller_->filePath();
+        const bool projectChanged =
+            open && (!hadOpenProject_ || path != lastProjectPath_);
+        hadOpenProject_ = open;
+        lastProjectPath_ = path;
+        if (projectChanged) restoreSequenceTabs();
+    });
     connect(controller_, &ProjectController::dirtyChanged, this, &MainWindow::updateTitle);
     connect(controller_, &ProjectController::undoChanged, this, [this] {
         undoAction_->setEnabled(controller_->canUndo());
@@ -1985,7 +2042,49 @@ void MainWindow::persistLayout() {
         settings_->setValue(QStringLiteral("timeline/loopPlayback"),
                             loopPlaybackAction_->isChecked());
     }
+    persistSequenceTabs();
     actionRegistry_.saveOverrides(*settings_, QStringLiteral("shortcuts"));
+}
+
+void MainWindow::persistSequenceTabs() {
+    if (!settings_ || !timelineDock_) return;
+    settings_->setValue(kSequencesProjectKey, controller_->filePath());
+    settings_->setValue(kOpenSequencesKey, timelineDock_->openSequenceIds());
+    settings_->setValue(kActiveSequenceKey,
+                        QString::fromStdString(
+                            timelineDock_->activeSequenceId()));
+}
+
+void MainWindow::restoreSequenceTabs() {
+    if (!settings_ || !timelineDock_) return;
+    // Tabs belong to a project's nested-sequence store; there is nothing to
+    // restore before a project exists.
+    if (!controller_->isOpen()) return;
+    // Nested-sequence ids ("0", "1", …) are only unique inside one project, so
+    // never carry a tab set over to a different project file.
+    const QString savedPath =
+        settings_->value(kSequencesProjectKey).toString();
+    if (savedPath.isEmpty() || savedPath != controller_->filePath()) return;
+    const QStringList open =
+        settings_->value(kOpenSequencesKey).toStringList();
+    const QString active =
+        settings_->value(kActiveSequenceKey).toString();
+    timelineDock_->restoreSequences(open, active);
+}
+
+bool MainWindow::timelineTabShortcutAllowed() const {
+    // A focused text editor owns typing, including Ctrl+Tab-like combinations;
+    // never hijack it. The shortcuts are window-scoped, so they are active
+    // whenever this window has focus (matching the rest of the action set).
+    const QWidget* focus = QApplication::focusWidget();
+    if (!focus) return true;
+    if (qobject_cast<const QLineEdit*>(focus) ||
+        qobject_cast<const QTextEdit*>(focus) ||
+        qobject_cast<const QPlainTextEdit*>(focus) ||
+        qobject_cast<const QAbstractSpinBox*>(focus)) {
+        return false;
+    }
+    return true;
 }
 
 void MainWindow::maybeRestoreLayout() {
@@ -2061,6 +2160,11 @@ void MainWindow::maybeRestoreLayout() {
             QStringLiteral("timeline/loopPlayback"), false).toBool();
         loopPlaybackAction_->setChecked(loop);
     }
+    // A window starts without a project, so this is normally a no-op; the
+    // projectChanged hook in connectController retries once a project exists.
+    lastProjectPath_ = controller_->filePath();
+    hadOpenProject_ = controller_->isOpen();
+    restoreSequenceTabs();
     syncLoopRangeFromTimeline();
 }
 

@@ -17,8 +17,14 @@
 |---|---|
 | Configure | `cmake --preset linux-release` — OK |
 | Build | `cmake --build build/linux-release -j32` — OK, no warnings-as-errors hit |
-| Tests | **1092/1092 passed**, 5 GL tests skipped (no `DISPLAY`), 7.72 s |
-| Tree | green at commit time; v2 batch landed (see git log) |
+| Tests | **1105/1105 passed** (`-j1`), 5 GL tests skipped (no `DISPLAY`), 60.3 s |
+| Tree | V2.1.1 acceptance work merged (see git log) |
+
+**Serial runs are authoritative.** `ctest -j8` is currently flaky for
+`MainWindow.*` (intermittent `Subprocess aborted`) and occasionally hangs on
+`JobManagerTest.ShutdownAbandonCancelsPending`; both reproduce at the parent
+commit `fe16642` in a clean worktree, so they predate the V2.1.1 work. Gate on
+`ctest --preset linux-release -j1` until those harness races are fixed.
 
 `linux-tsan` was not re-run for this batch (last run 2026-10-16). Treat TSAN as
 unverified for the v2 code until a clean run is recorded here.
@@ -31,7 +37,7 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
 
 | Task | Owner | Priority | Status | Depends on | Notes |
 |---|---|---|---|---|---|
-| V2.1.1 Nested-sequence tabbed UI | Frontend | P0 | **Beta** | nested model (done) | `TimelineDock` owns `TimelineTabBar` + one `TimelinePanel` per sub-sequence; `MainWindow` now uses `TimelineDock`. Missing: offscreen `TimelineTabs.*` tests, `Ctrl+Tab` cycle, QSettings persistence, back-to-parent breadcrumb. |
+| V2.1.1 Nested-sequence tabbed UI | Frontend | P0 | **Done** | nested model (done) | `TimelineDock` owns `TimelineTabBar` + one `TimelinePanel`/`Timeline` per sub-sequence; double-click a nested clip opens a tab, `Ctrl+Tab`/`Ctrl+Shift+Tab` cycle tabs, the breadcrumb returns to the parent, and `timeline/openSequences`/`timeline/activeSequence` persist. 13 `TimelineTabs.*` offscreen tests. |
 | V2.1.2 frei0r adapter | Plugins | P0 | **Beta** | — | `src/plugins/frei0r/frei0r_adapter.cpp`, `BL_BUILD_FREE0R` (default **OFF**); **not called at startup**, so it never registers. Needs a startup hook + Inspector visibility + a fixture test. |
 | V2.1.2 OpenFX / LADSPA adapters | Plugins | P0 | **Not started** | frei0r wiring | No sources yet. |
 | V2.1.3 Multi-cam | Backend + Frontend | P1 | **Foundation** | — | `MultiCamClip` (angles, segments, `switchAngle`, `flatten`, JSON) only. No tests, no multi-stream probe, no sync, no viewer, no export. |
@@ -59,7 +65,9 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
 ## Completed Modules (this batch)
 
 - Nested-sequence **tabbed timeline** (`TimelineDock`, `TimelineTabBar`,
-  `MainWindow` migration).
+  `TimelinePanel::bindSequence`, `MainWindow` migration) — tabs now own their
+  model, close/unnest correctly, cycle with `Ctrl+Tab`, have a parent
+  breadcrumb, and persist across sessions. `TimelineTabs.*` (13) added.
 - Track `compositingEnabled` / `effectsEnabled` model + controller commands.
 - `bl_audio::PitchCompensator`, `bl_render::{ColorGradeGraph,
   ColorSpaceManager, MotionTracker, StabilizationAnalyzer}`,
@@ -69,7 +77,17 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
 
 ## Failed Tests
 
-- None in `linux-release` (1092/1092).
+- None on a serial `linux-release` run (1105/1105).
+- **Parallel-only flakiness (pre-existing).** `ctest -j8` intermittently aborts
+  `MainWindow.*` tests (observed: `createsAllDockingPanels`,
+  `layoutPersistsDockVisibility`, `closeWithCleanProjectPersistsLayout`,
+  `recoveryPromptRestoresNewerAutosave`, `titleFollowsProjectAndDirtyState`,
+  `persistedShortcutOverrideIsApplied`) and once hung 15 minutes on
+  `JobManagerTest.ShutdownAbandonCancelsPending`. Reproduced unchanged at
+  `fe16642` in a clean worktree, so it is not a V2.1.1 regression. Each test
+  passes standalone; the abort is load/timing-dependent. Root-cause later
+  (likely the documented `MainWindow`-destructor × `AudioMeterEngine` /
+  `ExportWorker` races).
 
 ## Known Bugs / Risks
 
@@ -79,6 +97,13 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
   standalone in 1 ms in both debug and release, so this is load-/timing-
   dependent, not deterministic. Do not record it as a hard failure until it is
   reproduced with a bounded timeout under the full suite.
+- **Sub-sequence preview is a follow-up.** Each timeline tab edits its own
+  `Timeline` (so the project timeline is safe and undo works), and nested edits
+  are mirrored into the project store for save/export. The Preview/Mixer still
+  render the main project timeline while a sub-sequence tab is active; wiring
+  the active tab into the preview pipeline is a separate task. Undo of an edit
+  made in a tab that was since closed applies to the retained (hidden) timeline
+  instead of the visible one — harmless but not visible.
 - **Unwired v2 code.** Several modules are exercised only by unit tests
   (`PitchCompensator`, `MotionTracker`, `StabilizationAnalyzer`,
   `ColorGradeGraph`, `SvgTitle`, `MultiCamClip`) and could rot silently. Each
@@ -104,16 +129,16 @@ Only one builder sub-agent may run at a time (per `ORCHESTRATOR.md`).
 
 ## Gate Status
 
-- **Gate V2.1** (nested tabs complete → plugin loading): **not signed off**.
-  Implementation is present and green, but the plan's acceptance criteria
-  (`TimelineTabs.*` offscreen tests, tab persistence, `Ctrl+Tab`) are unmet.
-- Recommended next task: close V2.1.1, then wire frei0r (V2.1.2).
+- **Gate V2.1** (nested tabs complete → plugin loading): **signed off**.
+  `TimelineTabs.*` (13) covers open/switch/close, double-click open, unnest,
+  main-tab protection, `Ctrl+Tab` cycling + text-editor guard, breadcrumb, and
+  QSettings persistence/stale-id handling. `linux-release` is 1105/1105 green.
+- Recommended next task: V2.1.2 frei0r startup wiring + Inspector exposure.
 
 ## Next Actions
 
-1. Add `TimelineTabs.*` offscreen coverage + tab persistence + `Ctrl+Tab`.
-2. Wire `loadFrei0rEffects()` at startup and expose loaded effects in the
+1. Wire `loadFrei0rEffects()` at startup and expose loaded effects in the
    Inspector; add a fixture-backed adapter test.
-3. Wire `PitchCompensator` into the playback/mixdown path (or explicitly defer
+2. Wire `PitchCompensator` into the playback/mixdown path (or explicitly defer
    with a documented decision).
-4. Re-run `linux-tsan` on the v2 batch and record the result here.
+3. Re-run `linux-tsan` on the v2 batch and record the result here.

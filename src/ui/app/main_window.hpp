@@ -144,11 +144,24 @@ private:
     void maybeRestoreLayout();
     void saveLayout();
 
+    // Timeline tab view state: the open sub-sequence ids and the active tab
+    // are QSettings data (not project/undo state). Restoring ignores ids that
+    // no longer exist in the project's nested-sequence store.
+    void persistSequenceTabs();
+    void restoreSequenceTabs();
+    // Ctrl+Tab / Ctrl+Shift+Tab are window shortcuts; they must not steal
+    // printable input from a focused text editor.
+    bool timelineTabShortcutAllowed() const;
+
     ProjectController* controller_{nullptr};
     AutosaveManager* autosaveManager_{nullptr};
     QSettings* settings_{nullptr};
     bool ownsSettings_{false};
     bool promptOnClose_{true};
+    // Used to re-run tab restoration once when a project is first opened or a
+    // different project file is adopted (the window starts without a project).
+    bool hadOpenProject_{false};
+    QString lastProjectPath_;
     std::function<bool()> recoveryDecider_;
     Theme theme_{Theme::Dark};
     ActionRegistry actionRegistry_;
@@ -212,6 +225,8 @@ private:
     QAction* copyAction_{nullptr};
     QAction* pasteAction_{nullptr};
     QAction* addMarkerAction_{nullptr};
+    QAction* nextTimelineTabAction_{nullptr};
+    QAction* previousTimelineTabAction_{nullptr};
     QAction* compareQualityAction_{nullptr};
     QAction* fullScreenPreviewAction_{nullptr};
     QAction* sourceMarkInAction_{nullptr};

@@ -5,7 +5,15 @@
 ### v2.0 foundation (in progress)
 - **Nested-sequence tabbed timeline.** The timeline dock now holds a closeable
   tab per open sub-sequence alongside the main sequence; `MainWindow` routes
-  edits and transport to the active tab.
+  edits and transport to the active tab. Double-click a nested clip to open its
+  sub-sequence, use `Ctrl+Tab` / `Ctrl+Shift+Tab` (or **Timeline → Next/Previous
+  Timeline Tab**) to cycle tabs, and the `← parent` breadcrumb to jump back.
+  The main tab cannot be closed, unnesting a clip closes its editor tab, and the
+  open tab ids plus the active tab persist in QSettings across sessions (stale
+  ids are ignored, and a saved tab set is only restored for the project file it
+  came from). Each tab edits its own `Timeline`, so opening a
+  sub-sequence never replaces the project's main sequence. New offscreen tests:
+  `TimelineTabs.*` (13).
 - **Track compositing / effects toggles.** Video tracks can bypass compositing
   or their whole effect chain; both flags serialize with the project and are
   undoable from the timeline, clip and mixer controllers.

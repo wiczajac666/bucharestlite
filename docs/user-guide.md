@@ -196,6 +196,30 @@ video underneath shows through). Titles are created from `File → Add Title…`
   tall projects (a view zoom — it does not change track heights in the model).
   Both settings are remembered between sessions.
 
+### Nested sequence tabs
+
+A nested clip (one that references a sub-sequence) opens in its own timeline
+tab: double-click the clip, or double-click the clip's tab once it is open.
+
+- The **main timeline** is always the first tab and cannot be closed.
+- Sub-sequence tabs are closeable (the tab's close button, or right-click →
+  **Close Sequence**). **Unnest Sequence** in the same menu closes the editor
+  tab, and unnesting a nested clip on the timeline also closes its tab.
+- **Ctrl+Tab** / **Ctrl+Shift+Tab** (or **Timeline → Next Timeline Tab** /
+  **Previous Timeline Tab**) cycle through the open tabs and wrap around. These
+  shortcuts leave a focused text field alone.
+- The **← parent** breadcrumb at the left of the tab bar returns to the parent
+  sequence; when a sub-sequence is nested inside another sub-sequence it names
+  that parent and opens it if needed.
+- Edits, the playhead and transport apply to the active tab. Each tab edits its
+  own copy of the sequence, so opening a sub-sequence never overwrites the main
+  timeline. Nested edits are mirrored into the project's nested-sequence store
+  for save/export.
+- The set of open tabs and the active tab are remembered between sessions
+  (`timeline/openSequences`, `timeline/activeSequence`) for the project file
+  they were saved with. Ids that no longer exist in the project are silently
+  dropped on restore.
+
 ### Edit tools (edit modes)
 
 The **edit-mode picker** in the timeline toolbar (or **Cycle Edit Mode**, `E`)
@@ -583,7 +607,8 @@ Two things to know:
   selected clip's span. Arbitrary multi-clip ranges are not available.
 - Timeline audio is mixed down to a single stereo track (2 channels max, decoded from each clip's available channels and downmixed/resampled as needed). Audio applies to the entire timeline only — per-clip audio effects do not run during export
 - Export containers include MP4, WebM and Matroska (`.mkv`). Matroska files open, probe, preview and thumbnail correctly, and their codec private data is preserved. MKV export is available in the export dialog and batch export.
-- Nested compositions are not supported — flat sequences only
+- Nested compositions are flattened for export; nesting deeper than 4 levels
+  renders transparent, matching the compositor's depth limit
 - Multi-cam source clips are not supported for export
 - Hardware acceleration (NVDEC/VAAPI/VideoToolbox) is not available in v1
 

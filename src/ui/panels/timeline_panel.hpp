@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -154,6 +155,7 @@ protected:
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseDoubleClickEvent(QMouseEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
@@ -392,6 +394,19 @@ public:
     // Model access.
     const bl::Sequence& sequence() const;
     void rebuildFromModel();
+
+    // Binds this panel to a standalone sub-sequence (nested-sequence tab).
+    // Without a binding the panel edits the controller's project timeline (the
+    // main sequence); a bound panel keeps its own Timeline so the main project
+    // is never replaced while a sub-sequence tab is active. Commands pushed
+    // from a bound panel hold this Timeline, so undo/redo keeps working
+    // independently of which tab is active.
+    void bindSequence(const bl::Sequence& sequence);
+    bool hasBoundSequence() const { return static_cast<bool>(boundTimeline_); }
+    // Detaches and returns the bound Timeline. Used when a sub-sequence tab is
+    // closed: the dock keeps it alive for as long as undo commands may still
+    // refer to it.
+    std::unique_ptr<bl::Timeline> takeBoundTimeline();
 
     // Audio waveform display (P1 #13). `resolver` hands each audio clip the
     // analyzed envelope for its source (MainWindow wires the shared
@@ -726,6 +741,9 @@ signals:
     // "Edit Title…" on a title clip's context menu. Emitted with the clip's
     // media id; the receiver (MainWindow) re-opens the Title Editor.
     void editTitleRequested(const std::string& mediaId);
+    // Emitted when a nested clip is double-clicked. The dock opens (or focuses)
+    // the tab for the referenced sub-sequence.
+    void openNestedSequenceRequested(const std::string& sequenceId);
 
 private:
     friend class TimelineView;
@@ -757,7 +775,13 @@ private:
     bool placeSourceEdit(const std::string& mediaId, bl::Time sourceIn,
                          bl::Time sourceOut, bool overwrite, bl::Time at);
 
+    // Timeline backing this panel: the bound sub-sequence Timeline when set,
+    // otherwise the controller's project timeline.
+    bl::Timeline& activeTimeline();
+    const bl::Timeline& activeTimeline() const;
+
     ProjectController* controller_{nullptr};
+    std::unique_ptr<bl::Timeline> boundTimeline_;
     TimelineEditController editor_;
     MixerController mixer_;
     TimelineView* view_{nullptr};

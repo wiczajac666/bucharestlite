@@ -8,6 +8,7 @@
 
 #include <QSet>
 #include <QStackedWidget>
+#include <QStringList>
 #include <QWidget>
 
 #include <functional>
@@ -26,6 +27,8 @@ struct Sequence;
 struct SubtitleCue;
 struct Time;
 } // namespace bl
+
+class QToolButton;
 
 namespace bl::ui {
 class ProjectController;
@@ -126,6 +129,34 @@ public:
     bool hasSequence(const std::string& sequenceId) const;
     void switchToSequence(const std::string& sequenceId);
 
+    // --- Tab navigation / persistence helpers --------------------------------
+    TimelinePanel* mainPanel() const { return mainPanel_; }
+    TimelinePanel* panelForSequence(const std::string& sequenceId) const;
+    TimelineTabBar* tabBar() const { return tabBar_; }
+    // Sequence ids of the open sub-sequence tabs, in tab order (main excluded).
+    QStringList openSequenceIds() const;
+    // "" for the main sequence, otherwise the active sub-sequence id.
+    std::string activeSequenceId() const { return activeSequenceId_; }
+    // Cycles through every open tab (main included); `delta` is usually +1/-1
+    // and wraps around.
+    void cycleTab(int delta);
+    // Request that a sub-sequence tab be torn down (tab context menu
+    // "Unnest Sequence"). The tab and its panel are removed; the model itself
+    // is not edited here.
+    void unnestSequence(const std::string& sequenceId);
+    // Parent sequence of `sequenceId`: the sequence whose clips reference it,
+    // or "" (the main sequence) when no parent is found.
+    std::string parentSequenceId(const std::string& sequenceId) const;
+    // Returns to the parent tab, opening it when it is not already open.
+    void returnToParent();
+    // Restores a persisted set of open tabs. Ids missing from the project's
+    // nested-sequence store are ignored. `activeId` is chosen when it was
+    // restored, otherwise the main tab stays active.
+    void restoreSequences(const QStringList& sequenceIds,
+                          const QString& activeId);
+    // Closes every sub-sequence tab, leaving the main sequence active.
+    void closeAllSequences();
+
 signals:
     void playheadChanged(const bl::Time& current);
     void selectionChanged();
@@ -146,14 +177,30 @@ public slots:
     void onDocumentChanged();
 
 private:
-    void setActivePanel(TimelinePanel* panel);
-    void onTabCloseRequested(const std::string& sequenceId);
     void onTabChanged(int index);
+    // `persist` mirrors the tab's sequence into the project store before the
+    // panel goes away; restoration skips it because the document was replaced.
+    void closeSequenceInternal(const std::string& sequenceId, bool persist);
+
+    // Shared wiring for the main panel and every sub-sequence panel.
+    void connectPanel(TimelinePanel* panel);
+    // Mirrors a sub-sequence panel's edited timeline back into the project's
+    // nested-sequence store so the next save/export sees it. This is a
+    // persistence mirror of an already-undoable edit, not a model command.
+    void persistSequenceToStore(const std::string& sequenceId);
+    void updateBreadcrumb();
 
     TimelineTabBar* tabBar_{nullptr};
     QStackedWidget* stacked_{nullptr};
+    QToolButton* breadcrumb_{nullptr};
+    TimelinePanel* mainPanel_{nullptr};
     TimelinePanel* activePanel_{nullptr};
+    std::string activeSequenceId_;
     std::unordered_map<std::string, TimelinePanel*> panels_;
+    // Timeline objects detached from closed sub-sequence tabs. Undo commands
+    // pushed by a panel hold a raw Timeline*, so the dock keeps these alive for
+    // the rest of the dock's lifetime instead of dangling.
+    std::vector<std::unique_ptr<bl::Timeline>> retired_;
     TimelineState editState_;
     ProjectController* controller_{nullptr};
 };
