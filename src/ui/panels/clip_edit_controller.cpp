@@ -29,6 +29,13 @@ const TrackT& ClipEditController::trackAt(const Sequence& seq, int flat) const {
     return seq.audioTracks[static_cast<size_t>(kindIndex(seq, flat))];
 }
 
+TrackT& ClipEditController::trackAt(Sequence& seq, int flat) const {
+    if (isVideoTrack(seq, flat)) {
+        return seq.videoTracks[static_cast<size_t>(flat)];
+    }
+    return seq.audioTracks[static_cast<size_t>(kindIndex(seq, flat))];
+}
+
 bool ClipEditController::setClipName(int flatTrack, const ClipId& id,
                                      const std::string& name) {
     if (!valid()) return false;
@@ -535,6 +542,50 @@ bool ClipEditController::removeKeyframe(int flatTrack, const ClipId& id,
                 timeline_->setClipKeyframeInAudioTrack(idx, id, channel, t,
                                                        value, interp);
             }
+        }));
+    return true;
+}
+
+bool ClipEditController::setTrackCompositingEnabled(int flatTrack, bool enabled) {
+    if (!valid()) return false;
+    Sequence& seq = timeline_->sequence();
+    if (flatTrack < 0 ||
+        static_cast<size_t>(flatTrack) >=
+            seq.videoTracks.size() + seq.audioTracks.size()) {
+        return false;
+    }
+    const bool old = trackAt(seq, flatTrack).compositingEnabled();
+    if (old == enabled) return false;
+
+    undoStack_->push(std::make_unique<FunctionCommand>(
+        "Set track compositing",
+        [this, flatTrack, enabled] {
+            trackAt(timeline_->sequence(), flatTrack).setCompositingEnabled(enabled);
+        },
+        [this, flatTrack, old] {
+            trackAt(timeline_->sequence(), flatTrack).setCompositingEnabled(old);
+        }));
+    return true;
+}
+
+bool ClipEditController::setTrackEffectsEnabled(int flatTrack, bool enabled) {
+    if (!valid()) return false;
+    Sequence& seq = timeline_->sequence();
+    if (flatTrack < 0 ||
+        static_cast<size_t>(flatTrack) >=
+            seq.videoTracks.size() + seq.audioTracks.size()) {
+        return false;
+    }
+    const bool old = trackAt(seq, flatTrack).effectsEnabled();
+    if (old == enabled) return false;
+
+    undoStack_->push(std::make_unique<FunctionCommand>(
+        "Set track effects",
+        [this, flatTrack, enabled] {
+            trackAt(timeline_->sequence(), flatTrack).setEffectsEnabled(enabled);
+        },
+        [this, flatTrack, old] {
+            trackAt(timeline_->sequence(), flatTrack).setEffectsEnabled(old);
         }));
     return true;
 }

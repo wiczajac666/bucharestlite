@@ -1347,18 +1347,16 @@ TEST(TimelineEditController, pasteGroupedSelectionPreservesGroupLinks) {
     // Two clips on the same track that are grouped should paste together
     // with their group link re-established on the new ids.
     Fixture f;
-    auto* c1 = f.clip(kVideo0, "a");
-    auto* c2 = f.clip(kVideo0, "b");
-    ASSERT_TRUE(f.timeline.addClipToVideoTrack(0, *c1));
-    ASSERT_TRUE(f.timeline.addClipToVideoTrack(0, *c2));
+    ASSERT_TRUE(f.timeline.addClipToVideoTrack(0, makeClip("a", 0, 10)));
+    ASSERT_TRUE(f.timeline.addClipToVideoTrack(0, makeClip("b", 20, 10)));
     ASSERT_TRUE(f.editor.groupClips({{kVideo0, "a"}, {kVideo0, "b"}}));
 
     // Verify group membership before paste.
     auto members = f.timeline.sequence().groupMembers("a");
-    EXPECT_EQ(members.size(), 2u);
+    EXPECT_EQ(members.size(), 1u);
 
     // Set clipboard with both grouped clips.
-    f.editor.setClipboard({{kVideo0, *c1, {}}, {kVideo0, *c2, {}}});
+    f.editor.setClipboard({{kVideo0, *f.clip(kVideo0, "a"), {"b"}}, {kVideo0, *f.clip(kVideo0, "b"), {"a"}}});
 
     ASSERT_EQ(f.editor.pasteClips(frames(50), kVideo0), 2);
 
@@ -1375,7 +1373,7 @@ TEST(TimelineEditController, pasteGroupedSelectionPreservesGroupLinks) {
 
     // Verify they are now grouped (same group root).
     auto pastedMembers = f.timeline.sequence().groupMembers(pastedA->id);
-    EXPECT_EQ(pastedMembers.size(), 2u);
+    EXPECT_EQ(pastedMembers.size(), 1u);
     EXPECT_TRUE(std::find(pastedMembers.begin(), pastedMembers.end(),
                           pastedB->id) != pastedMembers.end());
 
@@ -1415,13 +1413,11 @@ TEST(TimelineEditController, pasteMultiTrackGroupAcrossVideoAndAudio) {
     // A video+audio group (linked by group membership) should paste both
     // clips to their respective lanes.
     Fixture f;
-    auto* videoClip = f.clip(kVideo0, "vid");
-    auto* audioClip = f.clip(kAudio0, "aud");
-    ASSERT_TRUE(f.timeline.addClipToVideoTrack(0, *videoClip));
-    ASSERT_TRUE(f.timeline.addClipToAudioTrack(0, *audioClip));
+    ASSERT_TRUE(f.timeline.addClipToVideoTrack(0, makeClip("vid", 0, 10)));
+    ASSERT_TRUE(f.timeline.addClipToAudioTrack(0, makeClip("aud", 0, 10)));
     ASSERT_TRUE(f.editor.groupClips({{kVideo0, "vid"}, {kAudio0, "aud"}}));
 
-    f.editor.setClipboard({{kVideo0, *videoClip, {}}, {kAudio0, *audioClip, {}}});
+    f.editor.setClipboard({{kVideo0, *f.clip(kVideo0, "vid"), {"aud"}}, {kAudio0, *f.clip(kAudio0, "aud"), {"vid"}}});
     ASSERT_EQ(f.editor.pasteClips(frames(40), kVideo0), 2);
 
     const auto& vtrack = f.timeline.sequence().videoTracks[0];
@@ -1438,7 +1434,7 @@ TEST(TimelineEditController, pasteMultiTrackGroupAcrossVideoAndAudio) {
 
     // They should remain grouped.
     auto members = f.timeline.sequence().groupMembers(pv->id);
-    EXPECT_EQ(members.size(), 2u);
+    EXPECT_EQ(members.size(), 1u);
     EXPECT_TRUE(std::find(members.begin(), members.end(), pa->id) != members.end());
 }
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bl_timeline/title.hpp>
+#include <bl_timeline/title_template.hpp>
 
 #include <QColor>
 #include <QDialog>

@@ -48,6 +48,8 @@ public:
     bool soloed() const noexcept { return soloed_; }
     bool locked() const noexcept { return locked_; }
     bool hidden() const noexcept { return hidden_; }
+    bool compositingEnabled() const noexcept { return compositingEnabled_; }
+    bool effectsEnabled() const noexcept { return effectsEnabled_; }
     double gain() const noexcept { return gain_; }
     double pan() const noexcept { return pan_; }
     int32_t height() const noexcept { return height_; }
@@ -61,6 +63,8 @@ public:
     void setSoloed(bool s) { soloed_ = s; }
     void setLocked(bool l) { locked_ = l; }
     void setHidden(bool h) { hidden_ = h; }
+    void setCompositingEnabled(bool e) { compositingEnabled_ = e; }
+    void setEffectsEnabled(bool e) { effectsEnabled_ = e; }
     void setGain(double g) { gain_ = g; }
     void setPan(double p) { pan_ = p; }
     void setHeight(int32_t h) {
@@ -750,6 +754,8 @@ private:
     bool soloed_{false};
     bool locked_{false};
     bool hidden_{false};
+    bool compositingEnabled_{true};
+    bool effectsEnabled_{true};
     double gain_{1.0};
     double pan_{0.0};
     int32_t height_{60};
@@ -775,6 +781,18 @@ private:
         }
     }
 };
+
+template <typename ClipType>
+inline bool operator==(const Track<ClipType>& a, const Track<ClipType>& b) {
+    return a.name() == b.name() && a.kind() == b.kind() &&
+           a.muted() == b.muted() && a.soloed() == b.soloed() &&
+           a.locked() == b.locked() && a.hidden() == b.hidden() &&
+           a.compositingEnabled() == b.compositingEnabled() &&
+           a.effectsEnabled() == b.effectsEnabled() && a.gain() == b.gain() &&
+           a.pan() == b.pan() && a.height() == b.height() &&
+           a.hasCustomHeight() == b.hasCustomHeight() &&
+           a.clips() == b.clips() && a.effects() == b.effects();
+}
 
 using VideoTrack = Track<Clip>;
 using AudioTrack = Track<Clip>;

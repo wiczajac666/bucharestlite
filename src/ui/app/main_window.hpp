@@ -5,6 +5,7 @@
 #include "app/theme_manager.hpp"
 #include "dialogs/export_dialog.hpp"
 #include "dialogs/export_progress_dialog.hpp"
+#include "dialogs/auto_subtitle_dialog.hpp"
 #include "export/export_worker.hpp"
 #include "panels/inspector_panel.hpp"
 #include "panels/master_fader_panel.hpp"
@@ -13,6 +14,7 @@
 #include "panels/preview_panel.hpp"
 #include "panels/scopes_panel.hpp"
 #include "panels/source_monitor_panel.hpp"
+#include "panels/timeline_dock.hpp"
 #include "panels/timeline_panel.hpp"
 #include "panels/undo_history_panel.hpp"
 #include "shortcuts/action_registry.hpp"
@@ -161,7 +163,7 @@ private:
 
     PreviewPanel* previewPanel_{nullptr};
     InspectorPanel* inspectorPanel_{nullptr};
-    TimelinePanel* timelinePanel_{nullptr};
+    TimelineDock* timelineDock_{nullptr};
     MediaBinPanel* mediaBinPanel_{nullptr};
     SourceMonitorPanel* sourceMonitorPanel_{nullptr};
     MixerPanel* mixerPanel_{nullptr};
@@ -176,6 +178,7 @@ private:
     QAction* exportAction_{nullptr};
     QAction* batchExportAction_{nullptr};
     QAction* importSubtitlesAction_{nullptr};
+    QAction* autoGenerateSubtitlesAction_{nullptr};
     QAction* titleEditorAction_{nullptr};
     QAction* newFromTemplateAction_{nullptr};
     QAction* playPauseAction_{nullptr};

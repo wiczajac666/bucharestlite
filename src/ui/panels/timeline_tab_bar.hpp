@@ -15,6 +15,7 @@ namespace bl::ui {
 // Tabs are closeable. Closing a sub-sequence tab hides that sub-sequence's
 // TimelinePanel; closing the main tab switches to the first available
 // sub-sequence tab (or stays on the main one if nothing is open).
+// A context menu on sub-sequence tabs offers "Unnest sequence".
 // ---------------------------------------------------------------------------
 class TimelineTabBar : public QTabBar {
     Q_OBJECT
@@ -38,9 +39,14 @@ signals:
     // Fired when a sub-sequence tab is requested to close. The caller decides
     // whether to actually remove it (the widget does not own the panels).
     void closeSequenceRequested(const std::string& sequenceId);
+    // Fired when a sub-sequence tab is double-clicked (open/edit).
+    void tabDoubleClicked(int index);
+    // Fired when a context menu action is triggered (e.g. unnest).
+    void tabContextMenu(const std::string& sequenceId);
 
 protected:
     void mouseDoubleClickEvent(QMouseEvent* event) override;
+    void contextMenuEvent(QContextMenuEvent* event) override;
 
 private:
     // Stores the sequence id associated with each tab. Index 0 is always the

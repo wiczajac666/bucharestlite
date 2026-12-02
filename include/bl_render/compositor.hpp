@@ -25,6 +25,10 @@ public:
 struct CompositorConfig {
     uint32_t outputWidth{1920};
     uint32_t outputHeight{1080};
+    // Global kill-switch for all timeline effects (preview/performance).
+    bool disableAllTimelineEffects{false};
+    bool disableAllEffects{false};
+    bool effectsEnabled{true};
 };
 
 struct CompositorResult {
@@ -61,7 +65,8 @@ public:
     Compositor& operator=(const Compositor&) = delete;
 
     Result<CompositorResult> renderFrame(const TimelineSnapshot& snapshot, Time t,
-                                         IDecodeProvider& provider);
+                                         IDecodeProvider& provider,
+                                         bool disableAllEffects = false);
 
     const CompositorConfig& config() const noexcept;
 
@@ -73,6 +78,9 @@ public:
     // the GPU. Exposed for diagnostics and tests.
     std::string_view backendName() const noexcept;
     bool usingGpu() const noexcept;
+
+    void setDisableAllTimelineEffects(bool v) noexcept;
+    bool disableAllTimelineEffects() const noexcept;
 
 private:
     Compositor() = default;

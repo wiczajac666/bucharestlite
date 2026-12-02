@@ -63,8 +63,16 @@ struct TitleSpec {
 
     // Multiple of the font's default line height.
     double lineSpacing{1.2};
-};
 
+    // Optional animation preset name (e.g. "fade_in"). Empty means none.
+    std::string animation{};
+
+    // Optional path to an SVG file whose vector content is rendered as the
+    // title instead of (or in addition to) the text above. Empty means the
+    // title is text-based. Backward compatible: missing field deserialises
+    // to empty.
+    std::string svgPath{};
+};
 // A sensible starting title: centred white text on a mid-grey canvas.
 TitleSpec defaultTitleSpec();
 
@@ -76,5 +84,20 @@ TitleSpec clampTitleSpec(TitleSpec spec);
 
 void to_json(nlohmann::json& j, const TitleSpec& spec);
 void from_json(const nlohmann::json& j, TitleSpec& spec);
+
+inline bool operator==(const TitleSpec& x, const TitleSpec& y) {
+    return x.text == y.text && x.fontFamily == y.fontFamily &&
+           x.fontSizePx == y.fontSizePx && x.bold == y.bold &&
+           x.italic == y.italic && x.textColor == y.textColor &&
+           x.align == y.align && x.anchorX == y.anchorX &&
+           x.anchorY == y.anchorY && x.backgroundEnabled == y.backgroundEnabled &&
+           x.backgroundColor == y.backgroundColor && x.paddingPx == y.paddingPx &&
+           x.outlinePx == y.outlinePx && x.outlineColor == y.outlineColor &&
+           x.lineSpacing == y.lineSpacing && x.animation == y.animation &&
+           x.svgPath == y.svgPath;
+}
+inline bool operator!=(const TitleSpec& x, const TitleSpec& y) {
+    return !(x == y);
+}
 
 } // namespace bl

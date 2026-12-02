@@ -78,6 +78,8 @@ void to_json(nlohmann::json& j, const TitleSpec& spec) {
         {"outlinePx", spec.outlinePx},
         {"outlineColor", spec.outlineColor},
         {"lineSpacing", spec.lineSpacing},
+        {"animation", spec.animation},
+        {"svgPath", spec.svgPath},
     };
 }
 
@@ -102,7 +104,8 @@ void from_json(const nlohmann::json& j, TitleSpec& spec) {
     if (j.contains("outlineColor"))
         j.at("outlineColor").get_to(spec.outlineColor);
     spec.lineSpacing = j.value("lineSpacing", spec.lineSpacing);
-
+    spec.animation = j.value("animation", spec.animation);
+    spec.svgPath = j.value("svgPath", spec.svgPath);
     spec = clampTitleSpec(std::move(spec));
 }
 

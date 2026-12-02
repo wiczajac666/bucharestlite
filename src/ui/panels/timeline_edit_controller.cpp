@@ -822,6 +822,62 @@ bool TimelineEditController::splitClip(int flatTrack, const ClipId& id,
     return true;
 }
 
+bool TimelineEditController::splitLinkedClips(int flatTrack, const ClipId& id,
+                                             Time at) {
+    lastError_.clear();
+    if (!valid()) {
+        lastError_ = "No timeline";
+        return false;
+    }
+    const Sequence& seq = timeline_->sequence();
+    const Clip* clip = findClip(seq, flatTrack, id);
+    if (!clip) {
+        lastError_ = "Clip not found";
+        return false;
+    }
+    // Collect group peers (clips linked to this one).
+    std::vector<std::pair<int, ClipId>> targets;
+    targets.push_back({flatTrack, id});
+    for (const ClipId& peer : seq.groupMembers(id)) {
+        // Find which track the peer is on.
+        for (int t = 0; t < trackCount(seq); ++t) {
+            if (findClip(seq, t, peer)) {
+                targets.push_back({t, peer});
+                break;
+            }
+        }
+    }
+
+    // Validate all splits before committing.
+    for (const auto& [ft, cid] : targets) {
+        const Clip* c = findClip(seq, ft, cid);
+        if (!c) return false;
+        if (at <= c->timelineStart ||
+            at >= c->timelineStart + c->timelineDuration) {
+            lastError_ = "Cannot split outside the clip";
+            return false;
+        }
+        if (!ensureEditable(ft)) return false;
+    }
+
+    undoStack_->beginMacro("Split linked clips");
+    bool allOk = true;
+    for (const auto& [ft, cid] : targets) {
+        if (!splitClip(ft, cid, at)) {
+            allOk = false;
+            break;
+        }
+    }
+    if (!allOk) {
+        undoStack_->endMacro();
+        // Undo the partial work.
+        undoStack_->undo();
+        return false;
+    }
+    undoStack_->endMacro();
+    return true;
+}
+
 bool TimelineEditController::removeClip(int flatTrack, const ClipId& id,
                                         bool ripple) {
     lastError_.clear();
@@ -1853,6 +1909,51 @@ bool TimelineEditController::setTrackCollapsed(int flatTrack, bool collapsed) {
         return false;
     }
     return setTrackHeight(flatTrack, targetHeight);
+}
+
+bool TimelineEditController::setTrackCompositingEnabled(int flatTrack,
+                                                       bool enabled) {
+    lastError_.clear();
+    if (!ensureEditable(flatTrack)) return false;
+    const Sequence& seq = timeline_->sequence();
+    const bool old = trackAt(seq, flatTrack).compositingEnabled();
+    if (old == enabled) {
+        lastError_ = "No change";
+        return false;
+    }
+    undoStack_->push(std::make_unique<FunctionCommand>(
+        enabled ? "Enable track compositing" : "Disable track compositing",
+        [this, flatTrack, enabled] {
+            mutableTrackAt(timeline_->sequence(), flatTrack)
+                .setCompositingEnabled(enabled);
+        },
+        [this, flatTrack, old] {
+            mutableTrackAt(timeline_->sequence(), flatTrack)
+                .setCompositingEnabled(old);
+        }));
+    return true;
+}
+
+bool TimelineEditController::setTrackEffectsEnabled(int flatTrack, bool enabled) {
+    lastError_.clear();
+    if (!ensureEditable(flatTrack)) return false;
+    const Sequence& seq = timeline_->sequence();
+    const bool old = trackAt(seq, flatTrack).effectsEnabled();
+    if (old == enabled) {
+        lastError_ = "No change";
+        return false;
+    }
+    undoStack_->push(std::make_unique<FunctionCommand>(
+        enabled ? "Enable track effects" : "Disable track effects",
+        [this, flatTrack, enabled] {
+            mutableTrackAt(timeline_->sequence(), flatTrack)
+                .setEffectsEnabled(enabled);
+        },
+        [this, flatTrack, old] {
+            mutableTrackAt(timeline_->sequence(), flatTrack)
+                .setEffectsEnabled(old);
+        }));
+    return true;
 }
 
 namespace {

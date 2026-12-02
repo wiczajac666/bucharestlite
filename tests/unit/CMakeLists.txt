@@ -39,23 +39,30 @@ add_executable(bl_core_tests
     test_compositor_backend.cpp
     test_mask.cpp
     test_scopes.cpp
+    test_stabilization.cpp
     test_audio_mixer.cpp
     test_audio_engine.cpp
     test_playback_audio_source.cpp
     test_audio_meter_analysis.cpp
+    test_pitch_compensator.cpp
     test_media_jobs.cpp
     test_persistence.cpp
     test_timeline.cpp
     test_subtitle_import.cpp
     test_image_sequence.cpp
+    test_color_grade_graph.cpp
     test_cube_lut.cpp
     test_title_spec.cpp
+    test_title_template.cpp
+    test_svg_title.cpp
     test_project_template.cpp
     test_nested_sequence.cpp    test_codec_plugins.cpp
+    test_track_toggles.cpp
     test_preview_engine.cpp
     test_media_thumbnail.cpp
     test_timeline_clip_thumbnail.cpp
     test_quality_metrics.cpp
+    test_motion_tracker.cpp
     test_export_roundtrip.cpp
     test_proxy.cpp
     test_process.cpp

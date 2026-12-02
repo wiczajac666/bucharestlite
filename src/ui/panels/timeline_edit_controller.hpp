@@ -137,6 +137,10 @@ public:
     bool trimLeft(int flatTrack, const ClipId& id, Time newStart, bool ripple);
     bool trimRight(int flatTrack, const ClipId& id, Time newEnd, bool ripple);
     bool splitClip(int flatTrack, const ClipId& id, Time at);
+    // Splits `id` and every group peer at the same timeline position `at`,
+    // across their respective tracks. Single undo step. Returns false if any
+    // split fails; partial results are rolled back by the atomic edit.
+    bool splitLinkedClips(int flatTrack, const ClipId& id, Time at);
     bool removeClip(int flatTrack, const ClipId& id, bool ripple);
 
     // Phase 6 (A/V linking). Removes several clips as ONE undo step, used for
@@ -249,6 +253,10 @@ public:
     // the previous height (stored in a side map, or defaults to kind default).
     bool setTrackHeight(int flatTrack, int height);
     bool setTrackCollapsed(int flatTrack, bool collapsed);
+
+    // Track-level compositing/effects toggles (property edits). Single undo step.
+    bool setTrackCompositingEnabled(int flatTrack, bool enabled);
+    bool setTrackEffectsEnabled(int flatTrack, bool enabled);
 
     // Gap removal (undoable, one step per call). `removeSpaceAt` closes the
     // gap that contains `at` on `flatTrack` (the empty span between adjacent

@@ -58,6 +58,10 @@ public:
     // Replaces the clip's mask list as one undo step.
     bool setMasks(int flatTrack, const ClipId& id, std::vector<Mask> masks);
 
+    // Track-level compositing/effects toggles (property edits).
+    bool setTrackCompositingEnabled(int flatTrack, bool enabled);
+    bool setTrackEffectsEnabled(int flatTrack, bool enabled);
+
     bool addEffect(int flatTrack, const ClipId& id, const EffectInstance& effect);
     bool removeEffect(int flatTrack, const ClipId& id, size_t index);
     bool reorderEffect(int flatTrack, const ClipId& id, size_t from, size_t to);
@@ -74,6 +78,7 @@ public:
 private:
     using TrackT = Track<Clip>;
     const TrackT& trackAt(const Sequence& seq, int flat) const;
+    TrackT& trackAt(Sequence& seq, int flat) const;
 
     Timeline* timeline_{nullptr};
     UndoStack* undoStack_{nullptr};

@@ -215,3 +215,33 @@ tests, a green `ctest --preset linux-release`, doc updates and a commit.
 - [x] **Phase 5 — preview render cache** — bounded LRU render cache in `PreviewEngine` (keyed by time/size, cleared on edits/proxy toggles); `PreviewPanel::preRenderRange` + `invalidateRenderCache`; `Timeline → Pre-render Timeline Zone / Pre-render Entire Sequence`. Tests: `PreviewEngineTest.RenderCache*` (3). Nested sequences and multi-cam deferred to v2 (design notes in `docs/PHASE5_DESIGN_NOTES.md`). Full suite green.
 
 - [x] **Phase 5b — nested sequence model foundation** — `Clip::nestedSequenceId` (optional, serialized) + `NestedSequence` store over `ProjectData::extensions` with round-trip tests. Render recursion/tabbed UI deferred to v2. Full suite green.
+
+## v2.0 (in progress)
+
+Plan and live task database: `PLAN_V2.0.md`, `docs/ORCHESTRATOR_STATE.md`.
+Current gate: **Gate V2.1 not signed off** — nested-tab implementation is green
+but its offscreen tests/persistence criteria are still open.
+
+- [x] **v2 foundation batch** — landed the current working tree after a green
+  release gate (`linux-release`: **1092/1092**, 5 GL skips). Contents:
+  - **Nested-sequence tabbed timeline** — `TimelineDock` owns a `TimelineTabBar`
+    plus one `TimelinePanel` per open sub-sequence; `MainWindow` now hosts the
+    dock instead of a single panel.
+  - **Track compositing / effects toggles** — `Track::compositingEnabled` /
+    `effectsEnabled` (serialized) with undoable commands in the timeline, clip
+    and mixer controllers; unit-tested.
+  - **Third-party plugin foundation** — opt-in `frei0r` adapter
+    (`BL_BUILD_FREE0R`, vendored header) registering filters into
+    `EffectRegistry`.
+  - **Pitch compensation** — `bl_audio::PitchCompensator` (phase-vocoder
+    skeleton, quality tiers) + tests; not yet wired into playback/mixdown.
+  - **Color/grading foundation** — `ColorGradeGraph` (DAG, topo sort, JSON) and
+    `ColorSpaceManager` (+ `ColorSettingsPanel`), both optional/standalone.
+  - **Tracking & stabilization foundation** — `MotionTracker` and
+    `StabilizationAnalyzer`/applier + tests; not yet in the render path.
+  - **Multi-cam model** — `MultiCamClip` angles/segments/`flatten`/JSON.
+  - **Titles** — `TitleTemplate` built-ins + dialog picker, `SvgTitle` loader
+    and `TitleSpec` mapping.
+  - **Auto-subtitles UI** — `File → Auto-Generate Subtitles…` dialog; the
+    generator backend is a documented stub (no Whisper/VOSK yet).
+

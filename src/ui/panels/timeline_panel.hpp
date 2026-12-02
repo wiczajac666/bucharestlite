@@ -688,6 +688,7 @@ public:
     bool setTrackLocked(int flat, bool locked);
     bool setTrackMuted(int flat, bool muted);
     bool setTrackHidden(int flat, bool hidden);
+    bool setTrackCompositingEnabled(int flat, bool enabled);
     bool setTrackSoloed(int flat, bool soloed);
     bool setTrackHeight(int flat, int height);
     bool setTrackCollapsed(int flat, bool collapsed);

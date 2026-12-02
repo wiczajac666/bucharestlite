@@ -243,6 +243,7 @@ struct Compositor::Impl {
     std::unique_ptr<ICompositorBackend> backend;
     INestedSequenceResolver* resolver{nullptr};
     int nestedDepth{0};
+    bool disableAllEffectsRuntime{false};
 
     static bool isClipActive(const Clip& clip, Time t) {
         Time end = clip.timelineStart + clip.effectiveDuration();
@@ -274,8 +275,14 @@ struct Compositor::Impl {
     }
 
     Result<CompositorResult> render(const TimelineSnapshot& snapshot, Time t,
-                                    IDecodeProvider& provider) {
+                                    IDecodeProvider& provider,
+                                    bool disableAllEffects) {
         const auto& seq = snapshot.sequence();
+        const bool noEffects = disableAllEffects ||
+                               disableAllEffectsRuntime ||
+                               config.disableAllTimelineEffects ||
+                               config.disableAllEffects ||
+                               !config.effectsEnabled;
         const uint32_t outW = config.outputWidth;
         const uint32_t outH = config.outputHeight;
         const uint32_t outLinesize = outW * 4;
@@ -296,6 +303,7 @@ struct Compositor::Impl {
             const auto& track = seq.videoTracks[ti];
             if (track.muted()) continue;
             if (track.hidden()) continue;
+            if (!track.compositingEnabled()) continue;
 
             bool anySolo = false;
             for (const auto& tr : seq.videoTracks) {
@@ -308,7 +316,7 @@ struct Compositor::Impl {
             // composite it and move on; otherwise the normal per-clip loop
             // renders the track exactly as it did before.
             if (auto transition = renderTransitionForTrack(
-                    track, t, provider, outW, outH)) {
+                    track, t, provider, outW, outH, disableAllEffects)) {
                 layers.push_back(std::move(*transition));
                 continue;
             }
@@ -339,8 +347,10 @@ struct Compositor::Impl {
                         layer.linesize = nr.linesize;
                         layer.opacity = opacity;
                         layer.data = nr.data;
-                        applyEffectChain(layer.data, layer.width, layer.height,
-                                         layer.linesize, clip.effects);
+                        if (!noEffects && track.effectsEnabled()) {
+                            applyEffectChain(layer.data, layer.width, layer.height,
+                                             layer.linesize, clip.effects);
+                        }
                         if (!clip.masks.empty()) {
                             const auto coverage = rasteriseMasks(
                                 clip.masks, layer.width, layer.height);
@@ -375,8 +385,10 @@ struct Compositor::Impl {
                 std::vector<uint8_t> pixelData(
                     frame.data, frame.data + frame.dataSize);
 
-                applyEffectChain(pixelData, frame.width, frame.height,
-                                 frame.width * 4, clip.effects);
+                if (!noEffects && track.effectsEnabled()) {
+                    applyEffectChain(pixelData, frame.width, frame.height,
+                                     frame.width * 4, clip.effects);
+                }
 
                 // Masks limit the clip's alpha after effects so they rotoscope
                 // the finished look, not the source frame.
@@ -411,7 +423,7 @@ struct Compositor::Impl {
     // to fall back to it.
     static std::optional<CompositeLayer> renderTransitionForTrack(
         const VideoTrack& track, Time t, IDecodeProvider& provider,
-        uint32_t outW, uint32_t outH) {
+        uint32_t outW, uint32_t outH, bool disableAllEffects = false) {
         const auto& clips = track.clips();
         for (size_t i = 0; i + 1 < clips.size(); ++i) {
             const Clip& a = clips[i];
@@ -497,10 +509,12 @@ struct Compositor::Impl {
                                          aFrame.data + aFrame.dataSize);
             std::vector<uint8_t> bPixels(bFrame.data,
                                          bFrame.data + bFrame.dataSize);
-            applyEffectChain(aPixels, aFrame.width, aFrame.height,
-                             aFrame.width * 4, a.effects);
-            applyEffectChain(bPixels, bFrame.width, bFrame.height,
-                             bFrame.width * 4, b.effects);
+            if (!disableAllEffects && track.effectsEnabled()) {
+                applyEffectChain(aPixels, aFrame.width, aFrame.height,
+                                 aFrame.width * 4, a.effects);
+                applyEffectChain(bPixels, bFrame.width, bFrame.height,
+                                 bFrame.width * 4, b.effects);
+            }
 
             std::vector<uint8_t> blended(
                 static_cast<size_t>(outW) * outH * 4, 0);
@@ -565,13 +579,26 @@ Compositor::Compositor(Compositor&&) noexcept = default;
 Compositor& Compositor::operator=(Compositor&&) noexcept = default;
 Compositor::~Compositor() = default;
 
+void Compositor::setDisableAllTimelineEffects(bool v) noexcept {
+    if (impl_) impl_->disableAllEffectsRuntime = v;
+}
+
+bool Compositor::disableAllTimelineEffects() const noexcept {
+    return impl_ ? impl_->disableAllEffectsRuntime ||
+                       impl_->config.disableAllTimelineEffects ||
+                       impl_->config.disableAllEffects ||
+                       !impl_->config.effectsEnabled
+                 : false;
+}
+
 Result<CompositorResult> Compositor::renderFrame(
-    const TimelineSnapshot& snapshot, Time t, IDecodeProvider& provider) {
+    const TimelineSnapshot& snapshot, Time t, IDecodeProvider& provider,
+    bool disableAllEffects) {
     if (!impl_) {
         return Result<CompositorResult>::err(Err::InvalidArgument,
                                               "compositor not initialized");
     }
-    return impl_->render(snapshot, t, provider);
+    return impl_->render(snapshot, t, provider, disableAllEffects);
 }
 
 const CompositorConfig& Compositor::config() const noexcept {

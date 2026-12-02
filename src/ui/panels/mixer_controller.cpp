@@ -106,6 +106,42 @@ bool MixerController::setTrackHidden(int flatTrack, bool hidden) {
     return true;
 }
 
+bool MixerController::setTrackCompositingEnabled(int flatTrack, bool enabled) {
+    if (!valid()) return false;
+    Sequence& seq = timeline_->sequence();
+    if (!inBounds(seq, flatTrack)) return false;
+    const bool old = trackAt(seq, flatTrack).compositingEnabled();
+    if (old == enabled) return false;
+
+    undoStack_->push(std::make_unique<FunctionCommand>(
+        "Set track compositing",
+        [this, flatTrack, enabled] {
+            trackAt(timeline_->sequence(), flatTrack).setCompositingEnabled(enabled);
+        },
+        [this, flatTrack, old] {
+            trackAt(timeline_->sequence(), flatTrack).setCompositingEnabled(old);
+        }));
+    return true;
+}
+
+bool MixerController::setTrackEffectsEnabled(int flatTrack, bool enabled) {
+    if (!valid()) return false;
+    Sequence& seq = timeline_->sequence();
+    if (!inBounds(seq, flatTrack)) return false;
+    const bool old = trackAt(seq, flatTrack).effectsEnabled();
+    if (old == enabled) return false;
+
+    undoStack_->push(std::make_unique<FunctionCommand>(
+        "Set track effects",
+        [this, flatTrack, enabled] {
+            trackAt(timeline_->sequence(), flatTrack).setEffectsEnabled(enabled);
+        },
+        [this, flatTrack, old] {
+            trackAt(timeline_->sequence(), flatTrack).setEffectsEnabled(old);
+        }));
+    return true;
+}
+
 bool MixerController::setTrackName(int flatTrack, const std::string& name) {
     if (!valid()) return false;
     Sequence& seq = timeline_->sequence();

@@ -11,6 +11,7 @@
 
 #include <QAction>
 #include <QActionGroup>
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QContextMenuEvent>
@@ -847,12 +848,21 @@ void TimelineView::mousePressEvent(QMouseEvent* event) {
             mode_ = Mode::None;
             break;
         case TimelineState::EditMode::Razor: {
-            // Razor splits the clip at the click position.
+            // Razor splits the clip at the click position. When Alt is held,
+            // also split every linked (grouped) clip on its own track.
             const bl::Time at = host_->timeAtX(pressScenePos_.x());
             const bl::Clip& clip = item->clip();
             if (at > clip.timelineStart &&
                 at < clip.timelineStart + clip.timelineDuration) {
-                if (!host_->editor().splitClip(pressLane_, pressClip_, at)) {
+                const bool altHeld = (QApplication::keyboardModifiers() &
+                                      Qt::AltModifier) != 0;
+                bool ok;
+                if (altHeld) {
+                    ok = host_->editor().splitLinkedClips(pressLane_, pressClip_, at);
+                } else {
+                    ok = host_->editor().splitClip(pressLane_, pressClip_, at);
+                }
+                if (!ok) {
                     host_->reportEditorError();
                 }
             }
@@ -4278,6 +4288,11 @@ bool TimelinePanel::setTrackMuted(int flat, bool muted) {
 bool TimelinePanel::setTrackHidden(int flat, bool hidden) {
     if (!mixer_.valid()) return false;
     return mixer_.setTrackHidden(flat, hidden);
+}
+
+bool TimelinePanel::setTrackCompositingEnabled(int flat, bool enabled) {
+    if (!mixer_.valid()) return false;
+    return mixer_.setTrackCompositingEnabled(flat, enabled);
 }
 
 bool TimelinePanel::setTrackSoloed(int flat, bool soloed) {

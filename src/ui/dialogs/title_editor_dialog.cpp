@@ -56,6 +56,24 @@ void TitleEditorDialog::buildUi() {
     auto* form = new QFormLayout();
     row->addLayout(form, 1);
 
+    // Template picker: applying a template fills the spec fields below.
+    auto* templateCombo = new QComboBox(this);
+    templateCombo->setObjectName(QStringLiteral("titleTemplate"));
+    templateCombo->addItem(tr("(custom)"), QString());
+    for (const auto& tmpl : bl::titleTemplates()) {
+        templateCombo->addItem(
+            QString::fromStdString(tmpl.name),
+            QString::fromStdString(tmpl.id));
+    }
+    form->addRow(tr("Template"), templateCombo);
+    connect(templateCombo, &QComboBox::currentIndexChanged, this,
+            [this, templateCombo](int) {
+                const QString id = templateCombo->currentData().toString();
+                if (id.isEmpty()) return;
+                const auto* tmpl = bl::findTitleTemplate(id.toStdString());
+                if (tmpl) setSpec(tmpl->spec);
+            });
+
     textEdit_ = new QPlainTextEdit(this);
     textEdit_->setObjectName(QStringLiteral("titleText"));
     textEdit_->setMinimumHeight(60);

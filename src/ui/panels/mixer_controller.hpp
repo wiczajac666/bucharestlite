@@ -50,6 +50,8 @@ public:
     // nothing). Audio tracks carry the same flag; the header UI only exposes
     // it for video, matching Kdenlive.
     bool setTrackHidden(int flatTrack, bool hidden);
+    bool setTrackCompositingEnabled(int flatTrack, bool enabled);
+    bool setTrackEffectsEnabled(int flatTrack, bool enabled);
     // Renames a track. An empty name restores the V#/A# default at paint time.
     bool setTrackName(int flatTrack, const std::string& name);
 

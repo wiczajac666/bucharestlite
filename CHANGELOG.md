@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### v2.0 foundation (in progress)
+- **Nested-sequence tabbed timeline.** The timeline dock now holds a closeable
+  tab per open sub-sequence alongside the main sequence; `MainWindow` routes
+  edits and transport to the active tab.
+- **Track compositing / effects toggles.** Video tracks can bypass compositing
+  or their whole effect chain; both flags serialize with the project and are
+  undoable from the timeline, clip and mixer controllers.
+- **frei0r plugin adapter (opt-in).** `BL_BUILD_FREE0R` loads frei0r video
+  filters from the standard search paths and registers them as effects.
+- **Pitch compensation.** New `PitchCompensator` (phase-vocoder skeleton with
+  fast/quality tiers) — foundation only, not yet wired into playback.
+- **Color grading & management foundation.** `ColorGradeGraph` (DAG with
+  topological sort + JSON) and `ColorSpaceManager` with a color settings panel.
+- **Motion tracking & stabilization foundation.** `MotionTracker` and
+  `StabilizationAnalyzer`/applier, unit-tested but not yet in the render path.
+- **Multi-cam model.** `MultiCamClip` with angle segments, angle switching and
+  flattening to a sequence.
+- **Title templates & SVG titles.** Built-in title templates selectable from the
+  title editor, plus SVG loading into a `TitleSpec`.
+- **Auto-subtitle UI.** `File → Auto-Generate Subtitles…` dialog; the
+  Whisper/VOSK backend is still a documented stub.
+
 ### Added
 - **Video filmstrips on timeline clips.** Video clips now show a strip of
   frames sampled across their source range instead of only the first frame.

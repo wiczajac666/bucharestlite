@@ -5,9 +5,13 @@ add_library(bl_timeline STATIC
     sequence.cpp
     timeline.cpp
     subtitle_import.cpp
+    subtitle_generator.cpp
     title.cpp
+    title_template.cpp
+    svg_title.cpp
     project_template.cpp
     nested_sequence.cpp
+    multi_cam.cpp
 )
 
 target_include_directories(bl_timeline PUBLIC

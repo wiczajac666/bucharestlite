@@ -1,6 +1,10 @@
 #include "panels/timeline_tab_bar.hpp"
 
+#include <QContextMenuEvent>
+#include <QMenu>
+#include <QMessageBox>
 #include <QMouseEvent>
+#include <QStyle>
 #include <QToolButton>
 
 namespace bl::ui {
@@ -13,7 +17,7 @@ TimelineTabBar::TimelineTabBar(QWidget* parent)
 }
 
 int TimelineTabBar::addSequenceTab(const std::string& sequenceId,
-                                   const QString& displayName) {
+                                    const QString& displayName) {
     int idx = count();
     insertTab(idx, displayName);
     if (!sequenceId.empty()) {
@@ -58,6 +62,26 @@ void TimelineTabBar::mouseDoubleClickEvent(QMouseEvent* event) {
     int idx = tabAt(event->pos());
     if (idx >= 0) {
         setCurrentIndex(idx);
+        // Only emit for sub-sequence tabs (index > 0).
+        if (idx > 0) {
+            emit tabDoubleClicked(idx);
+        }
+    }
+}
+
+void TimelineTabBar::contextMenuEvent(QContextMenuEvent* event) {
+    int idx = tabAt(event->pos());
+    if (idx < 0 || idx == 0) {
+        QTabBar::contextMenuEvent(event);
+        return;
+    }
+    // Context menu for sub-sequence tabs.
+    std::string seqId = sequenceIds_[static_cast<size_t>(idx)];
+    QMenu menu(this);
+    auto* unnest = menu.addAction(tr("Unnest Sequence"));
+    auto* result = menu.exec(event->globalPos());
+    if (result == unnest) {
+        emit tabContextMenu(seqId);
     }
 }
 

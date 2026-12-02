@@ -8,9 +8,9 @@
 #include "dialogs/title_editor_dialog.hpp"
 #include "export/export_queue.hpp"
 #include "export/export_worker.hpp"
-#include "panels/timeline_panel.hpp"
-#include "shortcuts/shortcuts_dialog.hpp"
+#include "panels/timeline_dock.hpp"
 #include "app/preferences_dialog.hpp"
+#include "shortcuts/shortcuts_dialog.hpp"
 #include "title/title_renderer.hpp"
 #include "widgets/fullscreen_preview_window.hpp"
 
@@ -233,8 +233,8 @@ void MainWindow::buildDocks() {
 
     timeline = new QDockWidget(tr("Timeline"), this);
     timeline->setObjectName(QStringLiteral("TimelineDock"));
-    timelinePanel_ = new TimelinePanel(controller_, this);
-    timeline->setWidget(timelinePanel_);
+    timelineDock_ = new TimelineDock(controller_, this);
+    timeline->setWidget(timelineDock_);
     addDockWidget(Qt::BottomDockWidgetArea, timeline);
 
     inspector = new QDockWidget(tr("Inspector"), this);
@@ -269,30 +269,30 @@ void MainWindow::buildDocks() {
     // Keep the preview transport and the timeline playhead in lockstep: a
     // ruler scrub pulls the preview along; transport playback pushes the
     // timeline playhead forward.
-    connect(previewPanel_, &PreviewPanel::playheadChanged, timelinePanel_,
-            &TimelinePanel::setPlayhead);
-    connect(timelinePanel_, &TimelinePanel::playheadChanged, previewPanel_,
+    connect(previewPanel_, &PreviewPanel::playheadChanged, timelineDock_,
+            &TimelineDock::setPlayhead);
+    connect(timelineDock_, &TimelineDock::playheadChanged, previewPanel_,
             &PreviewPanel::setPlayheadFromTimeline);
-    connect(timelinePanel_, &TimelinePanel::timelineChanged, previewPanel_,
+    connect(timelineDock_, &TimelineDock::timelineChanged, previewPanel_,
             &PreviewPanel::onTimelineChanged);
-    connect(previewPanel_, &PreviewPanel::transportStateChanged, timelinePanel_,
-            &TimelinePanel::setPlaybackActive);
+    connect(previewPanel_, &PreviewPanel::transportStateChanged, timelineDock_,
+            &TimelineDock::setPlaybackActive);
 
     // Scopes sit on the post-composite preview frame.
     connect(previewPanel_, &PreviewPanel::frameRendered, scopesPanel_,
             &ScopesPanel::setFrame);
 
     // Feed timeline clip selection into the inspector.
-    connect(timelinePanel_, &TimelinePanel::selectionChanged, this, [this] {
-        inspectorPanel_->showSelection(timelinePanel_->selection());
+    connect(timelineDock_, &TimelineDock::selectionChanged, this, [this] {
+        inspectorPanel_->showSelection(timelineDock_->selection());
     });
 
     // Media-bin context menu / double-click → append the item to the first
     // compatible lane (no drag needed). The timeline reports its own
     // refusals through the status bar.
     connect(mediaBinPanel_, &MediaBinPanel::addToTimelineRequested,
-            timelinePanel_, [this](const std::string& mediaId) {
-                timelinePanel_->addMediaToTimeline(mediaId);
+            timelineDock_, [this](const std::string& mediaId) {
+                timelineDock_->addMediaToTimeline(mediaId);
             });
 
     // Three-point editing: the media-bin selection loads the source monitor,
@@ -302,14 +302,14 @@ void MainWindow::buildDocks() {
                 sourceMonitorPanel_->setMedia(mediaId);
             });
     connect(sourceMonitorPanel_, &SourceMonitorPanel::insertRequested,
-            timelinePanel_,
+            timelineDock_,
             [this](const std::string& mediaId, bl::Time in, bl::Time out) {
-                timelinePanel_->insertFromSource(mediaId, in, out);
+                timelineDock_->insertFromSource(mediaId, in, out);
             });
     connect(sourceMonitorPanel_, &SourceMonitorPanel::overwriteRequested,
-            timelinePanel_,
+            timelineDock_,
             [this](const std::string& mediaId, bl::Time in, bl::Time out) {
-                timelinePanel_->overwriteFromSource(mediaId, in, out);
+                timelineDock_->overwriteFromSource(mediaId, in, out);
             });
     connect(sourceMonitorPanel_, &SourceMonitorPanel::statusMessage, this,
             [this](const QString& message) {
@@ -320,20 +320,20 @@ void MainWindow::buildDocks() {
     // sits on; both funnel into the same editor.
     connect(mediaBinPanel_, &MediaBinPanel::editTitleRequested, this,
             &MainWindow::editTitleClip);
-    connect(timelinePanel_, &TimelinePanel::editTitleRequested, this,
+    connect(timelineDock_, &TimelineDock::editTitleRequested, this,
             &MainWindow::editTitleClip);
 
     // Persist the track-layout choice as soon as it changes (restored in
     // maybeRestoreLayout) so it survives even an abnormal shutdown.
-    connect(timelinePanel_, &TimelinePanel::laneOrderChanged, this,
+    connect(timelineDock_, &TimelineDock::laneOrderChanged, this,
             [this](timeline_geometry::LaneOrder order) {
                 settings_->setValue(kLaneOrderKey, static_cast<int>(order));
             });
 
     // Persist the edit state (mode + insert/overwrite + ripple + snap) on every
     // change so it survives even an abnormal shutdown.
-    connect(timelinePanel_, &TimelinePanel::timelineStateChanged, this, [this] {
-        const TimelineState& state = timelinePanel_->timelineState();
+    connect(timelineDock_, &TimelineDock::timelineStateChanged, this, [this] {
+        const TimelineState& state = timelineDock_->timelineState();
         // Keep the checkable tool actions in sync with the shared edit mode
         // (the combo and Cycle action also change it).
         if (razorAction_) {
@@ -372,23 +372,23 @@ void MainWindow::buildDocks() {
         settings_->setValue(kVerticalZoomKey, state.verticalZoom);
     });
 
-    connect(timelinePanel_, &TimelinePanel::zoneChanged, this,
+    connect(timelineDock_, &TimelineDock::zoneChanged, this,
             &MainWindow::syncLoopRangeFromTimeline);
 
-    connect(timelinePanel_, &TimelinePanel::activeTrackChanged, this,
+    connect(timelineDock_, &TimelineDock::activeTrackChanged, this,
             [this](int flat) {
                 settings_->setValue(QStringLiteral("timeline/activeTrack"), flat);
             });
 
     // Forward proxy toggle and per-clip overrides to the preview decoder. The
     // decoder resolves proxies per media item, so translate the clip id first.
-    if (timelinePanel_ && previewPanel_) {
-        connect(timelinePanel_, &TimelinePanel::useProxiesChanged,
+    if (timelineDock_ && previewPanel_) {
+        connect(timelineDock_, &TimelineDock::useProxiesChanged,
                 previewPanel_, &PreviewPanel::setUseProxies);
-        connect(timelinePanel_, &TimelinePanel::clipProxyOverrideChanged, this,
+        connect(timelineDock_, &TimelineDock::clipProxyOverrideChanged, this,
                 [this](const bl::ClipId& clipId, std::optional<bool> useProxy) {
                     const std::string mediaId =
-                        timelinePanel_->mediaItemIdForClip(clipId);
+                        timelineDock_->mediaItemIdForClip(clipId);
                     if (!mediaId.empty()) {
                         previewPanel_->setMediaProxyOverride(mediaId, useProxy);
                     }
@@ -415,8 +415,8 @@ void MainWindow::setupMeterEngine() {
         // Waveforms ride the same analysis: repaint each timeline clip's shape
         // now that its envelope has settled (no full rebuild, which would
         // cancel an in-progress drag).
-        QMetaObject::invokeMethod(timelinePanel_, [this] {
-            if (timelinePanel_) timelinePanel_->refreshWaveforms();
+        QMetaObject::invokeMethod(timelineDock_, [this] {
+            if (timelineDock_) timelineDock_->refreshWaveforms();
         }, Qt::QueuedConnection);
     };
 
@@ -427,7 +427,7 @@ void MainWindow::setupMeterEngine() {
     };
     mixerPanel_->setMeterResolver(resolver);
     masterFaderPanel_->setMeterResolver(resolver);
-    if (timelinePanel_) timelinePanel_->setWaveformResolver(resolver);
+    if (timelineDock_) timelineDock_->setWaveformResolver(resolver);
 
     // Meters follow every playhead move (playback ticks and ruler scrubs alike
     // funnel through PreviewPanel::playheadChanged).
@@ -468,7 +468,7 @@ void MainWindow::setupThumbnailEngine() {
         QMetaObject::invokeMethod(this,
                                   [this, mediaItemId] {
                                       applyThumbnail(mediaItemId);
-                                      if (timelinePanel_) timelinePanel_->refreshThumbnails();
+                                      if (timelineDock_) timelineDock_->refreshThumbnails();
                                   },
                                   Qt::QueuedConnection);
     };
@@ -482,7 +482,7 @@ void MainWindow::setupThumbnailEngine() {
         // A cell settled on a worker thread; repaint clips without a full
         // rebuild, which would cancel an in-progress drag.
         QMetaObject::invokeMethod(this, [this] {
-            if (timelinePanel_) timelinePanel_->refreshThumbnails();
+            if (timelineDock_) timelineDock_->refreshThumbnails();
         }, Qt::QueuedConnection);
     };
 
@@ -518,7 +518,7 @@ void MainWindow::setupThumbnailEngine() {
         }
         return strip;
     };
-    if (timelinePanel_) timelinePanel_->setThumbnailResolver(stripResolver);
+    if (timelineDock_) timelineDock_->setThumbnailResolver(stripResolver);
 
     syncThumbnailJobs();
 }
@@ -723,7 +723,7 @@ void MainWindow::syncThumbnailJobs() {
             timelineThumbPaths_[item.id] = item.path;
         }
     }
-    if (timelinePanel_) timelinePanel_->refreshThumbnails();
+    if (timelineDock_) timelineDock_->refreshThumbnails();
 }
 
 void MainWindow::applyThumbnail(const std::string& mediaItemId) {
@@ -789,8 +789,8 @@ void MainWindow::buildActions() {
             if (controller_->open(path).ok()) {
                 maybePromptRecovery();
                 // Restore clip proxy overrides if available
-                if (timelinePanel_ && controller_->project().extensions.contains("clipProxyOverrides")) {
-                    timelinePanel_->restoreClipProxyOverridesFromJson(controller_->project().extensions["clipProxyOverrides"]);
+                if (timelineDock_ && controller_->project().extensions.contains("clipProxyOverrides")) {
+                    timelineDock_->restoreClipProxyOverridesFromJson(controller_->project().extensions["clipProxyOverrides"]);
                 }
             }
         }
@@ -846,10 +846,24 @@ void MainWindow::buildActions() {
                 tr("No subtitle cues found in %1").arg(path));
             return;
         }
-        if (timelinePanel_) timelinePanel_->importSubtitleCues(cues);
+        if (timelineDock_) timelineDock_->importSubtitleCues(cues);
     });
     registerAction(importSubtitlesAction_, "file.import_subtitles",
                    tr("Import Subtitles..."), QKeySequence());
+
+    autoGenerateSubtitlesAction_ = new QAction(tr("Auto-Generate Subtitles..."), this);
+    autoGenerateSubtitlesAction_->setObjectName(
+        QStringLiteral("actionAutoGenerateSubtitles"));
+    connect(autoGenerateSubtitlesAction_, &QAction::triggered, this, [this] {
+        bl::ui::AutoSubtitleDialog dialog(this);
+        connect(&dialog, &bl::ui::AutoSubtitleDialog::subtitlesGenerated,
+                this, [this](const std::vector<bl::SubtitleCue>& cues) {
+                    if (timelineDock_) timelineDock_->importSubtitleCues(cues);
+                });
+        dialog.exec();
+    });
+    registerAction(autoGenerateSubtitlesAction_, "file.auto_generate_subtitles",
+                   tr("Auto-Generate Subtitles..."), QKeySequence());
 
     titleEditorAction_ = new QAction(tr("Add Title..."), this);
     titleEditorAction_->setObjectName(QStringLiteral("actionAddTitle"));
@@ -895,8 +909,8 @@ void MainWindow::buildActions() {
     fitTimelineAction_ = new QAction(tr("Fit Timeline to View"), this);
     fitTimelineAction_->setObjectName(QStringLiteral("actionFitTimeline"));
     connect(fitTimelineAction_, &QAction::triggered, this, [this] {
-        if (timelinePanel_) {
-            timelinePanel_->fitZoomToViewport();
+        if (timelineDock_) {
+            timelineDock_->fitZoomToViewport();
         }
     });
     registerAction(fitTimelineAction_, "timeline.fit",
@@ -908,7 +922,7 @@ void MainWindow::buildActions() {
     zoneInAction_ = new QAction(tr("Set Zone In"), this);
     zoneInAction_->setObjectName(QStringLiteral("actionZoneIn"));
     connect(zoneInAction_, &QAction::triggered, this, [this] {
-        if (timelinePanel_) timelinePanel_->setZoneIn(timelinePanel_->playhead());
+        if (timelineDock_) timelineDock_->setZoneIn(timelineDock_->playhead());
     });
     registerAction(zoneInAction_, "timeline.zone_in", tr("Set Zone In"),
                    QKeySequence(Qt::Key_I));
@@ -916,7 +930,7 @@ void MainWindow::buildActions() {
     zoneOutAction_ = new QAction(tr("Set Zone Out"), this);
     zoneOutAction_->setObjectName(QStringLiteral("actionZoneOut"));
     connect(zoneOutAction_, &QAction::triggered, this, [this] {
-        if (timelinePanel_) timelinePanel_->setZoneOut(timelinePanel_->playhead());
+        if (timelineDock_) timelineDock_->setZoneOut(timelineDock_->playhead());
     });
     registerAction(zoneOutAction_, "timeline.zone_out", tr("Set Zone Out"),
                    QKeySequence(Qt::Key_O));
@@ -924,7 +938,7 @@ void MainWindow::buildActions() {
     clearZoneAction_ = new QAction(tr("Clear Zone"), this);
     clearZoneAction_->setObjectName(QStringLiteral("actionClearZone"));
     connect(clearZoneAction_, &QAction::triggered, this, [this] {
-        if (timelinePanel_) timelinePanel_->clearZone();
+        if (timelineDock_) timelineDock_->clearZone();
     });
     registerAction(clearZoneAction_, "timeline.zone_clear", tr("Clear Zone"),
                    QKeySequence(Qt::SHIFT | Qt::Key_Z));
@@ -932,7 +946,7 @@ void MainWindow::buildActions() {
     liftZoneAction_ = new QAction(tr("Lift Zone"), this);
     liftZoneAction_->setObjectName(QStringLiteral("actionLiftZone"));
     connect(liftZoneAction_, &QAction::triggered, this, [this] {
-        if (timelinePanel_) timelinePanel_->liftZone();
+        if (timelineDock_) timelineDock_->liftZone();
     });
     registerAction(liftZoneAction_, "timeline.lift", tr("Lift Zone"),
                    QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_L));
@@ -940,7 +954,7 @@ void MainWindow::buildActions() {
     extractZoneAction_ = new QAction(tr("Extract Zone"), this);
     extractZoneAction_->setObjectName(QStringLiteral("actionExtractZone"));
     connect(extractZoneAction_, &QAction::triggered, this, [this] {
-        if (timelinePanel_) timelinePanel_->extractZone();
+        if (timelineDock_) timelineDock_->extractZone();
     });
     registerAction(extractZoneAction_, "timeline.extract", tr("Extract Zone"),
                    QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_X));
@@ -948,7 +962,7 @@ void MainWindow::buildActions() {
     removeSpaceAction_ = new QAction(tr("Remove Space at Playhead"), this);
     removeSpaceAction_->setObjectName(QStringLiteral("actionRemoveSpace"));
     connect(removeSpaceAction_, &QAction::triggered, this, [this] {
-        if (timelinePanel_) timelinePanel_->removeSpaceAtPlayhead();
+        if (timelineDock_) timelineDock_->removeSpaceAtPlayhead();
     });
     registerAction(removeSpaceAction_, "timeline.remove_space",
                    tr("Remove Space at Playhead"), QKeySequence());
@@ -956,7 +970,7 @@ void MainWindow::buildActions() {
     removeAllSpacesAction_ = new QAction(tr("Remove All Spaces After Playhead"), this);
     removeAllSpacesAction_->setObjectName(QStringLiteral("actionRemoveAllSpaces"));
     connect(removeAllSpacesAction_, &QAction::triggered, this, [this] {
-        if (timelinePanel_) timelinePanel_->removeAllSpacesAfterPlayhead();
+        if (timelineDock_) timelineDock_->removeAllSpacesAfterPlayhead();
     });
     registerAction(removeAllSpacesAction_, "timeline.remove_all_spaces",
                    tr("Remove All Spaces After Playhead"), QKeySequence());
@@ -966,7 +980,7 @@ void MainWindow::buildActions() {
     removeAllSpacesSequenceAction_->setObjectName(
         QStringLiteral("actionRemoveAllSpacesSequence"));
     connect(removeAllSpacesSequenceAction_, &QAction::triggered, this, [this] {
-        if (timelinePanel_) timelinePanel_->removeAllSpacesInSequenceAfterPlayhead();
+        if (timelineDock_) timelineDock_->removeAllSpacesInSequenceAfterPlayhead();
     });
     registerAction(removeAllSpacesSequenceAction_,
                    "timeline.remove_all_spaces_sequence",
@@ -976,7 +990,7 @@ void MainWindow::buildActions() {
     rippleTrimInAction_ = new QAction(tr("Ripple Trim In to Playhead"), this);
     rippleTrimInAction_->setObjectName(QStringLiteral("actionRippleTrimIn"));
     connect(rippleTrimInAction_, &QAction::triggered, this, [this] {
-        if (timelinePanel_) timelinePanel_->rippleTrimToPlayhead(true);
+        if (timelineDock_) timelineDock_->rippleTrimToPlayhead(true);
     });
     registerAction(rippleTrimInAction_, "timeline.ripple_trim_in",
                    tr("Ripple Trim In to Playhead"), QKeySequence());
@@ -984,7 +998,7 @@ void MainWindow::buildActions() {
     rippleTrimOutAction_ = new QAction(tr("Ripple Trim Out to Playhead"), this);
     rippleTrimOutAction_->setObjectName(QStringLiteral("actionRippleTrimOut"));
     connect(rippleTrimOutAction_, &QAction::triggered, this, [this] {
-        if (timelinePanel_) timelinePanel_->rippleTrimToPlayhead(false);
+        if (timelineDock_) timelineDock_->rippleTrimToPlayhead(false);
     });
     registerAction(rippleTrimOutAction_, "timeline.ripple_trim_out",
                    tr("Ripple Trim Out to Playhead"), QKeySequence());
@@ -993,10 +1007,10 @@ void MainWindow::buildActions() {
     centerPlayheadAction_->setObjectName(QStringLiteral("actionCenterPlayhead"));
     centerPlayheadAction_->setCheckable(true);
     connect(centerPlayheadAction_, &QAction::toggled, this, [this](bool on) {
-        if (!timelinePanel_) return;
-        TimelineState state = timelinePanel_->timelineState();
+        if (!timelineDock_) return;
+        TimelineState state = timelineDock_->timelineState();
         state.centerPlayhead = on;
-        timelinePanel_->setTimelineState(state);
+        timelineDock_->setTimelineState(state);
     });
     registerAction(centerPlayheadAction_, "timeline.center_playhead",
                    tr("Center Playhead During Playback"), QKeySequence());
@@ -1007,10 +1021,10 @@ void MainWindow::buildActions() {
     showClipLabelsAction_->setCheckable(true);
     showClipLabelsAction_->setChecked(true);
     connect(showClipLabelsAction_, &QAction::toggled, this, [this](bool on) {
-        if (!timelinePanel_) return;
-        TimelineState state = timelinePanel_->timelineState();
+        if (!timelineDock_) return;
+        TimelineState state = timelineDock_->timelineState();
         state.showClipLabels = on;
-        timelinePanel_->setTimelineState(state);
+        timelineDock_->setTimelineState(state);
     });
     registerAction(showClipLabelsAction_, "timeline.show_clip_labels",
                    tr("Show Clip Labels & Effects"), QKeySequence());
@@ -1018,10 +1032,10 @@ void MainWindow::buildActions() {
     setClipDurationAction_ = new QAction(tr("Set Clip Duration..."), this);
     setClipDurationAction_->setObjectName(QStringLiteral("actionSetClipDuration"));
     connect(setClipDurationAction_, &QAction::triggered, this, [this] {
-        if (!timelinePanel_ || !controller_) return;
+        if (!timelineDock_ || !controller_) return;
         const auto& seq = controller_->timeline().sequence();
         bl::Duration initial = bl::Duration::fromFrames(1, seq.settings.fps);
-        const QSet<bl::ClipId> sel = timelinePanel_->selection();
+        const QSet<bl::ClipId> sel = timelineDock_->selection();
         bool found = false;
         if (!sel.isEmpty()) {
             for (const auto& trk : seq.videoTracks) {
@@ -1041,7 +1055,7 @@ void MainWindow::buildActions() {
         }
         DurationDialog dialog(initial, seq.settings.fps, this);
         if (dialog.exec() == QDialog::Accepted) {
-            timelinePanel_->setSelectionDuration(dialog.duration());
+            timelineDock_->setSelectionDuration(dialog.duration());
         }
     });
     registerAction(setClipDurationAction_, "timeline.set_clip_duration",
@@ -1050,7 +1064,7 @@ void MainWindow::buildActions() {
     expandClipAction_ = new QAction(tr("Expand Clip to Fill Gaps"), this);
     expandClipAction_->setObjectName(QStringLiteral("actionExpandClip"));
     connect(expandClipAction_, &QAction::triggered, this, [this] {
-        if (timelinePanel_) timelinePanel_->expandSelectionToFillGaps();
+        if (timelineDock_) timelineDock_->expandSelectionToFillGaps();
     });
     registerAction(expandClipAction_, "timeline.expand_clip",
                    tr("Expand Clip to Fill Gaps"), QKeySequence());
@@ -1058,7 +1072,7 @@ void MainWindow::buildActions() {
     collapseAllTracksAction_ = new QAction(tr("Collapse All Tracks"), this);
     collapseAllTracksAction_->setObjectName(QStringLiteral("actionCollapseAllTracks"));
     connect(collapseAllTracksAction_, &QAction::triggered, this, [this] {
-        if (timelinePanel_) timelinePanel_->collapseAllTracks();
+        if (timelineDock_) timelineDock_->collapseAllTracks();
     });
     registerAction(collapseAllTracksAction_, "timeline.collapse_all_tracks",
                    tr("Collapse All Tracks"), QKeySequence());
@@ -1066,7 +1080,7 @@ void MainWindow::buildActions() {
     expandAllTracksAction_ = new QAction(tr("Expand All Tracks"), this);
     expandAllTracksAction_->setObjectName(QStringLiteral("actionExpandAllTracks"));
     connect(expandAllTracksAction_, &QAction::triggered, this, [this] {
-        if (timelinePanel_) timelinePanel_->expandAllTracks();
+        if (timelineDock_) timelineDock_->expandAllTracks();
     });
     registerAction(expandAllTracksAction_, "timeline.expand_all_tracks",
                    tr("Expand All Tracks"), QKeySequence());
@@ -1076,9 +1090,9 @@ void MainWindow::buildActions() {
     razorAction_->setObjectName(QStringLiteral("actionRazorTool"));
     razorAction_->setCheckable(true);
     connect(razorAction_, &QAction::toggled, this, [this](bool on) {
-        if (timelinePanel_) {
-            if (on) timelinePanel_->setEditMode(bl::ui::TimelineState::EditMode::Razor);
-            else timelinePanel_->setEditMode(bl::ui::TimelineState::EditMode::Select);
+        if (timelineDock_) {
+            if (on) timelineDock_->setEditMode(bl::ui::TimelineState::EditMode::Razor);
+            else timelineDock_->setEditMode(bl::ui::TimelineState::EditMode::Select);
         }
     });
     registerAction(razorAction_, "timeline.razor", tr("Razor Tool"), QKeySequence(Qt::Key_R));
@@ -1087,9 +1101,9 @@ void MainWindow::buildActions() {
     slideAction_->setObjectName(QStringLiteral("actionSlideTool"));
     slideAction_->setCheckable(true);
     connect(slideAction_, &QAction::toggled, this, [this](bool on) {
-        if (timelinePanel_) {
-            if (on) timelinePanel_->setEditMode(bl::ui::TimelineState::EditMode::Slide);
-            else timelinePanel_->setEditMode(bl::ui::TimelineState::EditMode::Select);
+        if (timelineDock_) {
+            if (on) timelineDock_->setEditMode(bl::ui::TimelineState::EditMode::Slide);
+            else timelineDock_->setEditMode(bl::ui::TimelineState::EditMode::Select);
         }
     });
     registerAction(slideAction_, "timeline.slide", tr("Slide Tool"), QKeySequence(Qt::Key_Y));
@@ -1097,11 +1111,11 @@ void MainWindow::buildActions() {
     cycleEditModeAction_ = new QAction(tr("Cycle Edit Mode"), this);
     cycleEditModeAction_->setObjectName(QStringLiteral("actionCycleEditMode"));
     connect(cycleEditModeAction_, &QAction::triggered, this, [this] {
-        if (!timelinePanel_) return;
+        if (!timelineDock_) return;
         const int count = 8; // Select, Range, Ripple, Roll, Slip, Spacer, Razor, Slide
-        int next = static_cast<int>(timelinePanel_->editMode()) + 1;
+        int next = static_cast<int>(timelineDock_->editMode()) + 1;
         if (next >= count) next = 0;
-        timelinePanel_->setEditMode(static_cast<bl::ui::TimelineState::EditMode>(next));
+        timelineDock_->setEditMode(static_cast<bl::ui::TimelineState::EditMode>(next));
     });
     registerAction(cycleEditModeAction_, "timeline.cycle_edit_mode", tr("Cycle Edit Mode"),
                    QKeySequence(Qt::Key_E));
@@ -1109,7 +1123,7 @@ void MainWindow::buildActions() {
     resetTrackHeightAction_ = new QAction(tr("Reset Track Height"), this);
     resetTrackHeightAction_->setObjectName(QStringLiteral("actionResetTrackHeight"));
     connect(resetTrackHeightAction_, &QAction::triggered, this, [this] {
-        if (timelinePanel_) timelinePanel_->resetActiveTrackHeight();
+        if (timelineDock_) timelineDock_->resetActiveTrackHeight();
     });
     registerAction(resetTrackHeightAction_, "timeline.reset_track_height", tr("Reset Track Height"),
                    QKeySequence(Qt::CTRL | Qt::Key_H));
@@ -1120,7 +1134,7 @@ void MainWindow::buildActions() {
     cutAction_ = new QAction(tr("Cut Clips"), this);
     cutAction_->setObjectName(QStringLiteral("actionCutClips"));
     connect(cutAction_, &QAction::triggered, this, [this] {
-        if (timelinePanel_) timelinePanel_->cutSelection();
+        if (timelineDock_) timelineDock_->cutSelection();
     });
     registerAction(cutAction_, "timeline.cut", tr("Cut Clips"),
                    QKeySequence::Cut);
@@ -1128,7 +1142,7 @@ void MainWindow::buildActions() {
     copyAction_ = new QAction(tr("Copy Clips"), this);
     copyAction_->setObjectName(QStringLiteral("actionCopyClips"));
     connect(copyAction_, &QAction::triggered, this, [this] {
-        if (timelinePanel_) timelinePanel_->copySelection();
+        if (timelineDock_) timelineDock_->copySelection();
     });
     registerAction(copyAction_, "timeline.copy", tr("Copy Clips"),
                    QKeySequence::Copy);
@@ -1136,7 +1150,7 @@ void MainWindow::buildActions() {
     pasteAction_ = new QAction(tr("Paste Clips"), this);
     pasteAction_->setObjectName(QStringLiteral("actionPasteClips"));
     connect(pasteAction_, &QAction::triggered, this, [this] {
-        if (timelinePanel_) timelinePanel_->pasteAtPlayhead();
+        if (timelineDock_) timelineDock_->pasteAtPlayhead();
     });
     registerAction(pasteAction_, "timeline.paste", tr("Paste Clips"),
                    QKeySequence::Paste);
@@ -1144,8 +1158,8 @@ void MainWindow::buildActions() {
     addMarkerAction_ = new QAction(tr("Add Marker"), this);
     addMarkerAction_->setObjectName(QStringLiteral("actionAddMarker"));
     connect(addMarkerAction_, &QAction::triggered, this, [this] {
-        if (timelinePanel_) {
-            timelinePanel_->addMarkerAt(timelinePanel_->playhead());
+        if (timelineDock_) {
+            timelineDock_->addMarkerAt(timelineDock_->playhead(), QString());
         }
     });
     registerAction(addMarkerAction_, "timeline.marker_add", tr("Add Marker"),
@@ -1156,7 +1170,7 @@ void MainWindow::buildActions() {
     nextMarkerAction_ = new QAction(tr("Next Marker"), this);
     nextMarkerAction_->setObjectName(QStringLiteral("actionNextMarker"));
     connect(nextMarkerAction_, &QAction::triggered, this, [this] {
-        if (timelinePanel_) timelinePanel_->gotoNextMarker();
+        if (timelineDock_) timelineDock_->gotoNextMarker();
     });
     registerAction(nextMarkerAction_, "timeline.marker_next",
                    tr("Next Marker"),
@@ -1166,7 +1180,7 @@ void MainWindow::buildActions() {
     previousMarkerAction_->setObjectName(
         QStringLiteral("actionPreviousMarker"));
     connect(previousMarkerAction_, &QAction::triggered, this, [this] {
-        if (timelinePanel_) timelinePanel_->gotoPreviousMarker();
+        if (timelineDock_) timelineDock_->gotoPreviousMarker();
     });
     registerAction(previousMarkerAction_, "timeline.marker_previous",
                    tr("Previous Marker"),
@@ -1180,10 +1194,10 @@ void MainWindow::buildActions() {
     showMarkerCommentsAction_->setChecked(true);
     connect(showMarkerCommentsAction_, &QAction::toggled, this,
             [this](bool on) {
-                if (!timelinePanel_) return;
-                TimelineState state = timelinePanel_->timelineState();
+                if (!timelineDock_) return;
+                TimelineState state = timelineDock_->timelineState();
                 state.showMarkerComments = on;
-                timelinePanel_->setTimelineState(state);
+                timelineDock_->setTimelineState(state);
             });
     registerAction(showMarkerCommentsAction_, "timeline.show_marker_comments",
                    tr("Show Marker Comments"), QKeySequence());
@@ -1195,10 +1209,10 @@ void MainWindow::buildActions() {
     showFramesAction_->setCheckable(true);
     showFramesAction_->setChecked(false);
     connect(showFramesAction_, &QAction::toggled, this, [this](bool on) {
-        if (!timelinePanel_) return;
-        TimelineState state = timelinePanel_->timelineState();
+        if (!timelineDock_) return;
+        TimelineState state = timelineDock_->timelineState();
         state.showFrames = on;
-        timelinePanel_->setTimelineState(state);
+        timelineDock_->setTimelineState(state);
     });
     registerAction(showFramesAction_, "timeline.show_frames",
                    tr("Show Positions in Frames"), QKeySequence());
@@ -1248,8 +1262,8 @@ void MainWindow::buildActions() {
     sourceInsertAtZoneAction_->setObjectName(
         QStringLiteral("actionSourceInsertAtZone"));
     connect(sourceInsertAtZoneAction_, &QAction::triggered, this, [this] {
-        if (!timelinePanel_ || !sourceMonitorPanel_) return;
-        timelinePanel_->insertFromSourceAtZone(
+        if (!timelineDock_ || !sourceMonitorPanel_) return;
+        timelineDock_->insertFromSourceAtZone(
             sourceMonitorPanel_->mediaId(),
             sourceMonitorPanel_->markIn(),
             sourceMonitorPanel_->markOut());
@@ -1262,8 +1276,8 @@ void MainWindow::buildActions() {
     sourceOverwriteAtZoneAction_->setObjectName(
         QStringLiteral("actionSourceOverwriteAtZone"));
     connect(sourceOverwriteAtZoneAction_, &QAction::triggered, this, [this] {
-        if (!timelinePanel_ || !sourceMonitorPanel_) return;
-        timelinePanel_->overwriteFromSourceAtZone(
+        if (!timelineDock_ || !sourceMonitorPanel_) return;
+        timelineDock_->overwriteFromSourceAtZone(
             sourceMonitorPanel_->mediaId(),
             sourceMonitorPanel_->markIn(),
             sourceMonitorPanel_->markOut());
@@ -1334,6 +1348,7 @@ void MainWindow::buildMenuAndToolbar() {
     fileMenu->addAction(actionRegistry_.action("file.save_as"));
     fileMenu->addSeparator();
     fileMenu->addAction(importSubtitlesAction_);
+    fileMenu->addAction(autoGenerateSubtitlesAction_);
     fileMenu->addAction(titleEditorAction_);
     fileMenu->addSeparator();
     fileMenu->addAction(exportAction_);
@@ -1405,19 +1420,19 @@ void MainWindow::buildMenuAndToolbar() {
     timelineMenu->addSeparator();
     auto* preRenderZoneAction = new QAction(tr("Pre-render Timeline Zone"), this);
     connect(preRenderZoneAction, &QAction::triggered, this, [this]() {
-        if (!timelinePanel_ || !timelinePanel_->hasZone() || !previewPanel_) {
+        if (!timelineDock_ || !timelineDock_->hasZone() || !previewPanel_) {
             statusBar()->showMessage(tr("Set a timeline zone first"), 4000);
             return;
         }
-        const int n = previewPanel_->preRenderRange(timelinePanel_->zoneIn(),
-                                                    timelinePanel_->zoneOut());
+        const int n = previewPanel_->preRenderRange(timelineDock_->zoneIn(),
+                                                    timelineDock_->zoneOut());
         statusBar()->showMessage(
             tr("Pre-rendered %1 frame(s) into the preview cache").arg(n), 4000);
     });
     timelineMenu->addAction(preRenderZoneAction);
     auto* preRenderSeqAction = new QAction(tr("Pre-render Entire Sequence"), this);
     connect(preRenderSeqAction, &QAction::triggered, this, [this]() {
-        if (!timelinePanel_ || !previewPanel_) return;
+        if (!timelineDock_ || !previewPanel_) return;
         const bl::Time dur = previewPanel_->transport().duration();
         const int n = previewPanel_->preRenderRange(bl::Time{}, dur);
         statusBar()->showMessage(
@@ -1594,11 +1609,11 @@ void MainWindow::toggleFullScreenPreview() {
 }
 
 void MainWindow::addTitleClip() {
-    if (!controller_ || !timelinePanel_) {
+    if (!controller_ || !timelineDock_) {
         return;
     }
 
-    const bl::Sequence& seq = timelinePanel_->sequence();
+    const bl::Sequence& seq = timelineDock_->sequence();
     const int width = seq.settings.width;
     const int height = seq.settings.height;
 
@@ -1634,12 +1649,12 @@ void MainWindow::addTitleClip() {
 
     const bl::Duration duration = bl::Duration::fromSeconds(
         dialog.durationSeconds(), bl::Rational{1'000'000, 1});
-    timelinePanel_->addMediaToTimeline(id, duration);
+    timelineDock_->addMediaToTimeline(id, duration);
     statusBar()->showMessage(tr("Added title: %1").arg(name), 3000);
 }
 
 void MainWindow::editTitleClip(const std::string& mediaId) {
-    if (!controller_ || !timelinePanel_) {
+    if (!controller_ || !timelineDock_) {
         return;
     }
     const nlohmann::json stored = controller_->titleSpecFor(mediaId);
@@ -1656,7 +1671,7 @@ void MainWindow::editTitleClip(const std::string& mediaId) {
         return;
     }
 
-    const bl::Sequence& seq = timelinePanel_->sequence();
+    const bl::Sequence& seq = timelineDock_->sequence();
     const int width = seq.settings.width;
     const int height = seq.settings.height;
 
@@ -1695,7 +1710,7 @@ bool MainWindow::applyTitleEdit(const std::string& mediaId,
 }
 
 void MainWindow::newFromTemplate() {
-    if (!controller_ || !timelinePanel_) {
+    if (!controller_ || !timelineDock_) {
         return;
     }
     if (!confirmClose()) {
@@ -1744,10 +1759,10 @@ void MainWindow::newFromTemplate() {
 }
 
 void MainWindow::addTemplateTitles(const bl::ProjectTemplate& tmpl) {
-    if (!controller_ || !timelinePanel_) {
+    if (!controller_ || !timelineDock_) {
         return;
     }
-    const bl::Sequence& seq = timelinePanel_->sequence();
+    const bl::Sequence& seq = timelineDock_->sequence();
     const int width = seq.settings.width;
     const int height = seq.settings.height;
 
@@ -1781,7 +1796,7 @@ void MainWindow::addTemplateTitles(const bl::ProjectTemplate& tmpl) {
         if (id.empty()) {
             continue;
         }
-        timelinePanel_->addMediaToTimeline(id, title.duration);
+        timelineDock_->addMediaToTimeline(id, title.duration);
         ++added;
     }
 
@@ -1848,12 +1863,12 @@ void MainWindow::startExport() {
     ExportDialog dialog(this);
     dialog.setSequenceDefaults(
         controller_->timeline().sequence().settings);
-    if (timelinePanel_) {
-        dialog.setZone(timelinePanel_->hasZone(), timelinePanel_->zoneIn(),
-                       timelinePanel_->zoneOut());
+    if (timelineDock_) {
+        dialog.setZone(timelineDock_->hasZone(), timelineDock_->zoneIn(),
+                       timelineDock_->zoneOut());
         bl::Time clipIn{};
         bl::Time clipOut{};
-        if (timelinePanel_->selectedClipRange(clipIn, clipOut)) {
+        if (timelineDock_->selectedClipRange(clipIn, clipOut)) {
             dialog.setClipRange(true, clipIn, clipOut);
         } else {
             dialog.setClipRange(false, bl::Time{}, bl::Time{});
@@ -1927,12 +1942,12 @@ void MainWindow::syncLoopRangeFromTimeline() {
     const bool loopEnabled =
         loopPlaybackAction_ && loopPlaybackAction_->isChecked();
     previewPanel_->setLoop(loopEnabled);
-    if (!loopEnabled || !timelinePanel_ || !timelinePanel_->hasZone()) {
+    if (!loopEnabled || !timelineDock_ || !timelineDock_->hasZone()) {
         previewPanel_->clearLoopRange();
         return;
     }
-    previewPanel_->setLoopRange(timelinePanel_->zoneIn(),
-                                timelinePanel_->zoneOut());
+    previewPanel_->setLoopRange(timelineDock_->zoneIn(),
+                                timelineDock_->zoneOut());
 }
 
 void MainWindow::applyTheme(Theme theme) {
@@ -1951,10 +1966,10 @@ void MainWindow::persistLayout() {
     settings_->setValue(kGeometryKey, saveGeometry());
     settings_->setValue(kStateKey, saveState());
     settings_->setValue(kThemeKey, themeKey(theme_));
-    if (timelinePanel_) {
+    if (timelineDock_) {
         settings_->setValue(kLaneOrderKey,
-                            static_cast<int>(timelinePanel_->laneOrder()));
-        const TimelineState& state = timelinePanel_->timelineState();
+                            static_cast<int>(timelineDock_->laneOrder()));
+        const TimelineState& state = timelineDock_->timelineState();
         settings_->setValue(kEditModeKey, static_cast<int>(state.editMode));
         settings_->setValue(kInsertModeKey, state.insertMode);
         settings_->setValue(kRippleKey, state.ripple);
@@ -1964,7 +1979,7 @@ void MainWindow::persistLayout() {
         settings_->setValue(kShowFramesKey, state.showFrames);
         settings_->setValue(kVerticalZoomKey, state.verticalZoom);
         settings_->setValue(QStringLiteral("timeline/activeTrack"),
-                            timelinePanel_->activeTrack());
+                            timelineDock_->activeTrack());
     }
     if (loopPlaybackAction_) {
         settings_->setValue(QStringLiteral("timeline/loopPlayback"),
@@ -1993,14 +2008,14 @@ void MainWindow::maybeRestoreLayout() {
     applyTheme(theme == QStringLiteral("light") ? Theme::Light : Theme::Dark);
 
     // Restore the track layout (Kdenlive parity); clamp against a stale file.
-    if (timelinePanel_) {
+    if (timelineDock_) {
         const int laneOrder = settings_->value(kLaneOrderKey, 0).toInt();
-        timelinePanel_->setLaneOrder(static_cast<timeline_geometry::LaneOrder>(
+        timelineDock_->setLaneOrder(static_cast<timeline_geometry::LaneOrder>(
             std::clamp(laneOrder, 0, 2)));
 
         // Named distinctly from the saved-window `state` above: MSVC's /W4
         // /WX treats the shadowing C4456 as an error (GCC does not warn).
-        TimelineState timelineState = timelinePanel_->timelineState();
+        TimelineState timelineState = timelineDock_->timelineState();
         timelineState.editMode = static_cast<TimelineState::EditMode>(
             std::clamp(settings_->value(kEditModeKey, 0).toInt(), 0,
                        static_cast<int>(TimelineState::EditMode::Slide)));
@@ -2019,7 +2034,7 @@ void MainWindow::maybeRestoreLayout() {
             settings_->value(kShowFramesKey, false).toBool();
         timelineState.verticalZoom = std::clamp(
             settings_->value(kVerticalZoomKey, 1.0).toDouble(), 0.5, 4.0);
-        timelinePanel_->setTimelineState(timelineState);
+        timelineDock_->setTimelineState(timelineState);
         if (centerPlayheadAction_) {
             centerPlayheadAction_->setChecked(timelineState.centerPlayhead);
         }
@@ -2038,7 +2053,7 @@ void MainWindow::maybeRestoreLayout() {
         }
         const int activeTrack =
             settings_->value(QStringLiteral("timeline/activeTrack"), 0).toInt();
-        timelinePanel_->setActiveTrack(activeTrack);
+        timelineDock_->setActiveTrack(activeTrack);
     }
 
     if (loopPlaybackAction_) {
@@ -2083,8 +2098,8 @@ bool MainWindow::doSave() {
     if (controller_->filePath().isEmpty()) {
         return doSaveAs();
     }
-    if (timelinePanel_) {
-        controller_->setClipProxyOverrides(timelinePanel_->clipProxyOverridesToJson());
+    if (timelineDock_) {
+        controller_->setClipProxyOverrides(timelineDock_->clipProxyOverridesToJson());
     }
     return controller_->save().ok();
 }
@@ -2096,8 +2111,8 @@ bool MainWindow::doSaveAs() {
     if (path.isEmpty()) {
         return false;
     }
-    if (timelinePanel_) {
-        controller_->setClipProxyOverrides(timelinePanel_->clipProxyOverridesToJson());
+    if (timelineDock_) {
+        controller_->setClipProxyOverrides(timelineDock_->clipProxyOverridesToJson());
     }
     return controller_->saveAs(path).ok();
 }
@@ -2140,8 +2155,8 @@ bool MainWindow::maybePromptRecovery() {
         return false;
     }
     // Restore clip proxy overrides if available
-    if (timelinePanel_ && controller_->project().extensions.contains("clipProxyOverrides")) {
-        timelinePanel_->restoreClipProxyOverridesFromJson(controller_->project().extensions["clipProxyOverrides"]);
+    if (timelineDock_ && controller_->project().extensions.contains("clipProxyOverrides")) {
+        timelineDock_->restoreClipProxyOverridesFromJson(controller_->project().extensions["clipProxyOverrides"]);
     }
     return true;
 }

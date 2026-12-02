@@ -8,6 +8,7 @@ add_library(bl_audio STATIC
     device_output_winmm.cpp
     audio_meter_analysis.cpp
     audio_meter_engine.cpp
+    pitch_compensator.cpp
 )
 
 add_library(bl::audio ALIAS bl_audio)
@@ -26,6 +27,10 @@ target_link_libraries(bl_audio PUBLIC bl_core bl_timeline)
 if(UNIX AND NOT APPLE)
     # device_output_alsa.cpp loads libasound with dlopen at runtime.
     target_link_libraries(bl_audio PUBLIC ${CMAKE_DL_LIBS})
+endif()
+
+if(BL_BUILD_RUBBERBAND)
+    target_compile_definitions(bl_audio PUBLIC BL_BUILD_RUBBERBAND=1)
 endif()
 
 bl_enable_warnings(bl_audio)

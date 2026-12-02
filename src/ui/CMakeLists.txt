@@ -11,9 +11,11 @@ add_library(bl_ui STATIC
     panels/timeline_edit_controller.cpp
     panels/clip_edit_controller.cpp
     panels/timeline_dock.cpp
+    panels/timeline_tab_bar.cpp
     panels/preview_panel.cpp
     panels/source_monitor_panel.cpp
     panels/scopes_panel.cpp
+    panels/settings/color_settings.cpp
     render/gl_compositor_backend.cpp
     transport/transport_controller.cpp
     panels/media_bin_panel.cpp
@@ -35,6 +37,7 @@ add_library(bl_ui STATIC
     dialogs/batch_export_dialog.cpp
     dialogs/duration_dialog.cpp
     dialogs/clip_marker_dialog.cpp
+    dialogs/auto_subtitle_dialog.cpp
     dialogs/title_editor_dialog.cpp
     dialogs/quality_metrics_dialog.cpp
     dialogs/template_picker_dialog.cpp

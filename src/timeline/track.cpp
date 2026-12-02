@@ -12,6 +12,8 @@ void to_json(nlohmann::json& j, const VideoTrack& t) {
         {"soloed", t.soloed()},
         {"locked", t.locked()},
         {"hidden", t.hidden()},
+        {"compositingEnabled", t.compositingEnabled()},
+        {"effectsEnabled", t.effectsEnabled()},
         {"gain", t.gain()},
         {"pan", t.pan()},
         {"height", t.height()},
@@ -27,6 +29,8 @@ void from_json(const nlohmann::json& j, VideoTrack& t) {
     t.setSoloed(j.value("soloed", false));
     t.setLocked(j.value("locked", false));
     t.setHidden(j.value("hidden", false));
+    t.setCompositingEnabled(j.value("compositingEnabled", true));
+    t.setEffectsEnabled(j.value("effectsEnabled", true));
     t.setGain(j.value("gain", 1.0));
     t.setPan(j.value("pan", 0.0));
     t.setHeight(j.value("height", 60));
