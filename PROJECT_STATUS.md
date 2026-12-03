@@ -221,7 +221,7 @@ tests, a green `ctest --preset linux-release`, doc updates and a commit.
 Plan and live task database: `PLAN_V2.0.md`, `docs/ORCHESTRATOR_STATE.md`.
 Current gate: **Gate V2.1 signed off** — the nested-sequence tabbed UI meets its
 acceptance criteria (`TimelineTabs.*`, tab persistence, `Ctrl+Tab`, breadcrumb).
-Next focus: V2.1.2 plugin loading.
+V2.1.2 frei0r loading is wired and fixture-tested; next is OpenFX/LADSPA.
 
 - [x] **v2 foundation batch** — landed the current working tree after a green
   release gate (`linux-release`: **1092/1092**, 5 GL skips). Contents:
@@ -266,3 +266,22 @@ Next focus: V2.1.2 plugin loading.
   - **Tests.** 13 new offscreen `TimelineTabs.*` tests. Full suite
     **1105/1105 green** (5 GL skips).
 
+- [x] **V2.1.2 — frei0r adapter (Done)** — the opt-in adapter is wired end to
+  end and has a real plugin fixture:
+  - **Startup.** `src/ui/app/main.cpp` calls `bl::loadFrei0rEffects()` after
+    `QApplication` and before `MainWindow`, logging the registered count via
+    `bl_core`. The default `BL_BUILD_FREE0R=OFF` build uses inline no-ops and
+    is unaffected.
+  - **Discovery.** `BL_FREI0R_PATH` (new, wins) → `FREI0R_PATH` → standard
+    `frei0r-1` directories; vendor subdirectories are recursive. Missing
+    directories are ignored, and repeated loads skip already-registered ids.
+  - **Inspector.** Effects register as `frei0r.<name>`; `InspectorPanel` builds
+    its Add Effect menu from the live `EffectRegistry::catalog()`, so no panel
+    change was needed and no ordering cache exists.
+  - **Safety.** `loadFrei0rEffectsFromDirectory()` exists for tests/tooling;
+    arbitrary `.so` loading stays opt-in. Non-conforming BGRA frames are
+    staged through a padded copy instead of being over-read.
+  - **Tests.** `tests/fixtures/frei0r/frei0r_tint.c` is built as a CMake MODULE
+    plugin; `Frei0rAdapterTest.*` (3 tests, only with `BL_BUILD_FREE0R=ON`)
+    covers discovery/catalog/ParamSpec, idempotency, and a real BGRA frame
+    transform. Gates: OFF **1106/1106**, ON **1109/1109** (5 GL skips each).

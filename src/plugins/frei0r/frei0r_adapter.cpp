@@ -8,12 +8,12 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
 #include <memory>
 #include <mutex>
-#include <unordered_set>
 
 // frei0r API types (minimal subset needed for filter plugins).
 extern "C" {
@@ -73,10 +73,9 @@ std::mutex& frei0rMutex() {
     return m;
 }
 
-std::unordered_set<std::string>& registeredFrei0rNames() {
-    static std::unordered_set<std::string> s;
-    return s;
-}
+// All effects registered by this adapter are namespaced to keep them from
+// colliding with built-ins, and the prefix makes them easy to count.
+constexpr const char* kFrei0rPrefix = "frei0r.";
 
 // A single loaded frei0r plugin, wrapping its C API.
 struct Frei0rPlugin {
@@ -109,7 +108,9 @@ public:
     }
 
     std::string_view displayName() const override {
-        return plugin_->info.name ? plugin_->info.name : plugin_->name.c_str();
+        return (plugin_->info.name && *plugin_->info.name)
+                   ? plugin_->info.name
+                   : plugin_->name.c_str();
     }
 
     std::vector<ParamSpec> paramSpecs() const override {
@@ -157,6 +158,7 @@ public:
 
         // Set parameters from JSON.
         for (size_t i = 0; i < plugin_->paramInfos.size(); ++i) {
+            if (!plugin_->setParam) break;
             std::string key = "param_" + std::to_string(i);
             double val = 0.5;
             if (params.is_object() && params.contains(key)) {
@@ -182,24 +184,26 @@ public:
             }
         }
 
-        // Call update (in-place: inframe == outframe).
-        // frei0r expects 16-byte aligned, contiguous BGRA data.
-        // Our buffer may have padding (linesize != width*4), so we need
-        // to handle that. For simplicity, if linesize == width*4, do in-place.
-        if (linesize == width * 4) {
+        // frei0r wants a contiguous, 16-byte aligned frame whose width and
+        // height are multiples of 8. Our source buffer may have row padding
+        // (linesize != width*4) or non-conforming dimensions, so only process
+        // in place when the layout already matches; otherwise stage through a
+        // padded copy. Processing a short buffer directly would read/write
+        // past its end.
+        const bool layoutMatches = linesize == width * 4 && w == width && h == height;
+        if (layoutMatches) {
             plugin_->update(instance, 0.0, data.data(), data.data());
         } else {
-            // Copy to contiguous buffer, process, copy back.
-            std::vector<uint8_t> contiguous(w * h * 4);
+            std::vector<uint8_t> contiguous(static_cast<size_t>(w) * h * 4, 0);
             for (uint32_t y = 0; y < height; ++y) {
-                std::memcpy(contiguous.data() + y * w * 4,
-                            data.data() + y * linesize,
+                std::memcpy(contiguous.data() + static_cast<size_t>(y) * w * 4,
+                            data.data() + static_cast<size_t>(y) * linesize,
                             width * 4);
             }
             plugin_->update(instance, 0.0, contiguous.data(), contiguous.data());
             for (uint32_t y = 0; y < height; ++y) {
-                std::memcpy(data.data() + y * linesize,
-                            contiguous.data() + y * w * 4,
+                std::memcpy(data.data() + static_cast<size_t>(y) * linesize,
+                            contiguous.data() + static_cast<size_t>(y) * w * 4,
                             width * 4);
             }
         }
@@ -233,120 +237,152 @@ std::vector<std::string> collectSoFiles(const std::string& dir) {
     return files;
 }
 
-// Standard frei0r search paths.
-std::vector<std::string> frei0rSearchPaths() {
+// Splits a colon-separated environment variable into search directories.
+std::vector<std::string> splitSearchPath(const char* value) {
     std::vector<std::string> paths;
-    const char* env = getenv("FREI0R_PATH");
-    if (env) {
-        std::string s = env;
-        size_t pos = 0;
-        while (true) {
-            size_t next = s.find(':', pos);
-            if (next == std::string::npos) {
-                paths.push_back(s.substr(pos));
-                break;
-            }
-            paths.push_back(s.substr(pos, next - pos));
-            pos = next + 1;
-        }
-    } else {
-        // Default paths.
-        const char* home = getenv("HOME");
-        if (home) {
-            paths.push_back(std::string(home) + "/.frei0r-1/lib");
-        }
-        paths.push_back("/usr/local/lib/frei0r-1");
-        paths.push_back("/usr/lib/frei0r-1");
+    if (!value || !*value) return paths;
+#ifndef _WIN32
+    const char separator = ':';
+#else
+    const char separator = ';';
+#endif
+    std::string s = value;
+    size_t pos = 0;
+    while (pos <= s.size()) {
+        size_t next = s.find(separator, pos);
+        std::string part = (next == std::string::npos)
+                               ? s.substr(pos)
+                               : s.substr(pos, next - pos);
+        if (!part.empty()) paths.push_back(std::move(part));
+        if (next == std::string::npos) break;
+        pos = next + 1;
     }
     return paths;
+}
+
+// Standard frei0r search paths. BL_FREI0R_PATH is a Bucharest-Lite extension
+// that takes precedence over the upstream FREI0R_PATH.
+std::vector<std::string> frei0rSearchPaths() {
+    if (const char* env = getenv("BL_FREI0R_PATH")) {
+        if (*env) return splitSearchPath(env);
+    }
+    if (const char* env = getenv("FREI0R_PATH")) {
+        if (*env) return splitSearchPath(env);
+    }
+
+    std::vector<std::string> paths;
+    const char* home = getenv("HOME");
+    if (home) {
+        paths.push_back(std::string(home) + "/.frei0r-1/lib");
+    }
+    paths.push_back("/usr/local/lib/frei0r-1");
+    paths.push_back("/usr/lib/frei0r-1");
+    return paths;
+}
+
+// Caller must hold frei0rMutex().
+void loadFromDirectoryLocked(const std::string& dir) {
+    auto& reg = EffectRegistry::instance();
+
+    auto soFiles = collectSoFiles(dir);
+    std::sort(soFiles.begin(), soFiles.end());
+
+    for (const auto& soPath : soFiles) {
+        void* handle = dlopen(soPath.c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (!handle) continue;
+
+        auto* init = reinterpret_cast<f0r_init_fn>(dlsym(handle, "f0r_init"));
+        auto* deinit = reinterpret_cast<f0r_deinit_fn>(dlsym(handle, "f0r_deinit"));
+        auto* getPluginInfo = reinterpret_cast<f0r_get_plugin_info_fn>(dlsym(handle, "f0r_get_plugin_info"));
+        auto* getParamInfo = reinterpret_cast<f0r_get_param_info_fn>(dlsym(handle, "f0r_get_param_info"));
+        auto* construct = reinterpret_cast<f0r_construct_fn>(dlsym(handle, "f0r_construct"));
+        auto* destruct = reinterpret_cast<f0r_destruct_fn>(dlsym(handle, "f0r_destruct"));
+        auto* setParam = reinterpret_cast<f0r_set_param_value_fn>(dlsym(handle, "f0r_set_param_value"));
+        auto* update = reinterpret_cast<f0r_update_fn>(dlsym(handle, "f0r_update"));
+
+        if (!getPluginInfo || !construct || !destruct || !update) {
+            dlclose(handle);
+            continue;
+        }
+
+        if (init && !init()) {
+            dlclose(handle);
+            continue;
+        }
+
+        f0r_plugin_info_t info{};
+        getPluginInfo(&info);
+
+        // Only filter plugins with BGRA8888/RGBA8888 color models.
+        if (info.plugin_type != F0R_PLUGIN_TYPE_FILTER) {
+            if (deinit) deinit();
+            dlclose(handle);
+            continue;
+        }
+        if (info.color_model != F0R_COLOR_MODEL_BGRA8888 &&
+            info.color_model != F0R_COLOR_MODEL_RGBA8888) {
+            if (deinit) deinit();
+            dlclose(handle);
+            continue;
+        }
+
+        // Skip effects already registered by an earlier load (idempotency).
+        std::string effectName = (info.name && *info.name) ? info.name : soPath;
+        std::string registeredName = std::string(kFrei0rPrefix) + effectName;
+        if (reg.find(registeredName)) {
+            if (deinit) deinit();
+            dlclose(handle);
+            continue;
+        }
+
+        // Collect param info.
+        const int numParams = std::max(info.num_params, 0);
+        std::vector<f0r_param_info_t> paramInfos(static_cast<size_t>(numParams));
+        for (int i = 0; i < numParams; ++i) {
+            if (getParamInfo) getParamInfo(&paramInfos[static_cast<size_t>(i)], i);
+        }
+
+        auto plugin = std::make_shared<Frei0rPlugin>();
+        plugin->handle = handle;
+        plugin->path = soPath;
+        plugin->name = effectName;
+        plugin->init = init;
+        plugin->deinit = deinit;
+        plugin->getPluginInfo = getPluginInfo;
+        plugin->getParamInfo = getParamInfo;
+        plugin->construct = construct;
+        plugin->destruct = destruct;
+        plugin->setParam = setParam;
+        plugin->update = update;
+        plugin->info = info;
+        plugin->paramInfos = paramInfos;
+
+        auto effect = std::make_unique<Frei0rEffect>(plugin, registeredName);
+        reg.registerEffect(std::move(effect));
+    }
 }
 
 } // namespace
 
 void loadFrei0rEffects() {
     std::lock_guard<std::mutex> lock(frei0rMutex());
-    auto& reg = EffectRegistry::instance();
-    auto& registered = registeredFrei0rNames();
-
-    auto paths = frei0rSearchPaths();
-    for (const auto& dir : paths) {
-        auto soFiles = collectSoFiles(dir);
-        for (const auto& soPath : soFiles) {
-            void* handle = dlopen(soPath.c_str(), RTLD_NOW | RTLD_LOCAL);
-            if (!handle) continue;
-
-            auto* init = reinterpret_cast<f0r_init_fn>(dlsym(handle, "f0r_init"));
-            auto* deinit = reinterpret_cast<f0r_deinit_fn>(dlsym(handle, "f0r_deinit"));
-            auto* getPluginInfo = reinterpret_cast<f0r_get_plugin_info_fn>(dlsym(handle, "f0r_get_plugin_info"));
-            auto* getParamInfo = reinterpret_cast<f0r_get_param_info_fn>(dlsym(handle, "f0r_get_param_info"));
-            auto* construct = reinterpret_cast<f0r_construct_fn>(dlsym(handle, "f0r_construct"));
-            auto* destruct = reinterpret_cast<f0r_destruct_fn>(dlsym(handle, "f0r_destruct"));
-            auto* setParam = reinterpret_cast<f0r_set_param_value_fn>(dlsym(handle, "f0r_set_param_value"));
-            auto* update = reinterpret_cast<f0r_update_fn>(dlsym(handle, "f0r_update"));
-
-            if (!getPluginInfo || !construct || !destruct || !update) {
-                dlclose(handle);
-                continue;
-            }
-
-            if (init) init();
-
-            f0r_plugin_info_t info{};
-            getPluginInfo(&info);
-
-            // Only filter plugins with BGRA8888 color model.
-            if (info.plugin_type != F0R_PLUGIN_TYPE_FILTER) {
-                if (deinit) deinit();
-                dlclose(handle);
-                continue;
-            }
-            if (info.color_model != F0R_COLOR_MODEL_BGRA8888 &&
-                info.color_model != F0R_COLOR_MODEL_RGBA8888) {
-                if (deinit) deinit();
-                dlclose(handle);
-                continue;
-            }
-
-            // Skip duplicates.
-            std::string effectName = info.name ? info.name : soPath;
-            std::string registeredName = "frei0r." + effectName;
-            if (registered.count(registeredName)) {
-                if (deinit) deinit();
-                dlclose(handle);
-                continue;
-            }
-
-            // Collect param info.
-            std::vector<f0r_param_info_t> paramInfos(info.num_params);
-            for (int i = 0; i < info.num_params; ++i) {
-                if (getParamInfo) getParamInfo(&paramInfos[i], i);
-            }
-
-            auto plugin = std::make_shared<Frei0rPlugin>();
-            plugin->handle = handle;
-            plugin->path = soPath;
-            plugin->name = effectName;
-            plugin->init = init;
-            plugin->deinit = deinit;
-            plugin->getPluginInfo = getPluginInfo;
-            plugin->getParamInfo = getParamInfo;
-            plugin->construct = construct;
-            plugin->destruct = destruct;
-            plugin->setParam = setParam;
-            plugin->update = update;
-            plugin->info = info;
-            plugin->paramInfos = paramInfos;
-
-            auto effect = std::make_unique<Frei0rEffect>(plugin, registeredName);
-            reg.registerEffect(std::move(effect));
-            registered.insert(registeredName);
-        }
+    for (const auto& dir : frei0rSearchPaths()) {
+        loadFromDirectoryLocked(dir);
     }
+}
+
+void loadFrei0rEffectsFromDirectory(const std::string& dir) {
+    std::lock_guard<std::mutex> lock(frei0rMutex());
+    loadFromDirectoryLocked(dir);
 }
 
 size_t frei0rEffectCount() {
     std::lock_guard<std::mutex> lock(frei0rMutex());
-    return registeredFrei0rNames().size();
+    size_t count = 0;
+    for (const std::string& name : EffectRegistry::instance().catalog()) {
+        if (name.rfind(kFrei0rPrefix, 0) == 0) ++count;
+    }
+    return count;
 }
 
 } // namespace bl

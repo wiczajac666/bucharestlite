@@ -4,9 +4,9 @@
 > The orchestrator is the only agent allowed to merge into `main`, runs the
 > automated tests, and keeps the task queue below current.
 >
-> **Last updated:** 2026-12-02
-> **Current sprint:** v2.0 foundations — consolidate and gate the uncommitted
-> v2 batch, then close V2.1.1 (nested-sequence tabs) before plugin work.
+> **Last updated:** 2026-12-04
+> **Current sprint:** v2.0 foundations — V2.1.1 (nested-sequence tabs) and
+> V2.1.2 (frei0r loading) are complete; OpenFX/LADSPA adapters are next.
 > **Gate discipline:** `ctest --preset linux-release` green before any merge.
 
 ---
@@ -17,14 +17,16 @@
 |---|---|
 | Configure | `cmake --preset linux-release` — OK |
 | Build | `cmake --build build/linux-release -j32` — OK, no warnings-as-errors hit |
-| Tests | **1105/1105 passed** (`-j1`), 5 GL tests skipped (no `DISPLAY`), 60.3 s |
-| Tree | V2.1.1 acceptance work merged (see git log) |
+| Tests | **1106/1106 passed** (`-j1`, twice), 5 GL tests skipped, 60.9 s |
+| frei0r build | `build/linux-release-frei0r` (`BL_BUILD_FREE0R=ON`) — **1109/1109 passed** (`-j1`), 5 GL skips; includes 3 `Frei0rAdapterTest.*` |
+| Tree | V2.1.2 frei0r wiring + teardown fix merged (see git log) |
 
-**Serial runs are authoritative.** `ctest -j8` is currently flaky for
-`MainWindow.*` (intermittent `Subprocess aborted`) and occasionally hangs on
-`JobManagerTest.ShutdownAbandonCancelsPending`; both reproduce at the parent
-commit `fe16642` in a clean worktree, so they predate the V2.1.1 work. Gate on
-`ctest --preset linux-release -j1` until those harness races are fixed.
+**Serial runs are authoritative.** The intermittent `MainWindow.*` /
+`TimelineTabs.*` "Subprocess aborted" failures were tracked to a real
+destruction-order bug (see Failed Tests / Known Bugs) and fixed; the tab suite
+and the new regression test were then re-stressed 20× clean. Gate on
+`ctest --preset linux-release -j1`; `-j8` stays load-sensitive, and
+`JobManagerTest.ShutdownAbandonCancelsPending` can still hang under a full run.
 
 `linux-tsan` was not re-run for this batch (last run 2026-10-16). Treat TSAN as
 unverified for the v2 code until a clean run is recorded here.
@@ -38,8 +40,8 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
 | Task | Owner | Priority | Status | Depends on | Notes |
 |---|---|---|---|---|---|
 | V2.1.1 Nested-sequence tabbed UI | Frontend | P0 | **Done** | nested model (done) | `TimelineDock` owns `TimelineTabBar` + one `TimelinePanel`/`Timeline` per sub-sequence; double-click a nested clip opens a tab, `Ctrl+Tab`/`Ctrl+Shift+Tab` cycle tabs, the breadcrumb returns to the parent, and `timeline/openSequences`/`timeline/activeSequence` persist. 13 `TimelineTabs.*` offscreen tests. |
-| V2.1.2 frei0r adapter | Plugins | P0 | **In progress** | — | `src/plugins/frei0r/frei0r_adapter.cpp`, `BL_BUILD_FREE0R` (default **OFF**). Builder-Plugins task: startup hook, Inspector visibility via `EffectRegistry::catalog()`, test-dir override, fixture-backed test. |
-| V2.1.2 OpenFX / LADSPA adapters | Plugins | P0 | **Not started** | frei0r wiring | No sources yet. |
+| V2.1.2 frei0r adapter | Plugins | P0 | **Done** | — | `BL_BUILD_FREE0R` (default **OFF**) now loads at startup (`main.cpp`, before `MainWindow`), registers `frei0r.*` effects visible in the Inspector via `EffectRegistry::catalog()`, supports `BL_FREI0R_PATH` and `loadFrei0rEffectsFromDirectory()`, and is idempotent. Fixture-backed `Frei0rAdapterTest.*` (3) run only with the option ON. |
+| V2.1.2 OpenFX / LADSPA adapters | Plugins | P0 | **Not started** | frei0r wiring | No sources yet. No `ladspa.h`/`ofxCore.h` on this box (vendor minimal headers). LADSPA is **audio-only** and has no audio-effect chain to plug into — needs a scope decision; wiring `PitchCompensator` is the closer win. |
 | V2.1.3 Multi-cam | Backend + Frontend | P1 | **Foundation** | — | `MultiCamClip` (angles, segments, `switchAngle`, `flatten`, JSON) only. No tests, no multi-stream probe, no sync, no viewer, no export. |
 | V2.1.4 Pitch compensation | Backend | P1 | **Foundation** | — | `PitchCompensator` + 6 tests; not used by `TrackStrip`/`PlaybackAudioSource`. `BL_BUILD_RUBBERBAND` option exists but is unwired. |
 | V2.1.5 Online resources | Backend | P2 | **Not started** | — | Pexels/Pixabay/Freesound. |
@@ -58,7 +60,7 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
 ## Dependencies
 
 - V2.1.2 OpenFX/LADSPA depends on the frei0r load path proving out (startup
-  hook, registry, `ParamSpec` mapping).
+  hook, registry, `ParamSpec` mapping — now done and fixture-tested).
 - V2.2.1 stabilization depends on V2.2.2 motion tracking data.
 - V2.3.4 razor-split depends on the existing A/V link groups (`UI-18`).
 
@@ -72,31 +74,36 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
 - `bl_audio::PitchCompensator`, `bl_render::{ColorGradeGraph,
   ColorSpaceManager, MotionTracker, StabilizationAnalyzer}`,
   `bl_timeline::{MultiCamClip, SubtitleGenerator, SvgTitle, TitleTemplate}`.
-- `frei0r` adapter (opt-in) + vendored `third_party/frei0r`.
+- `frei0r` adapter (opt-in) — startup hook, `BL_FREI0R_PATH` /
+  `FREI0R_PATH` discovery, Inspector visibility, and fixture-backed
+  `Frei0rAdapterTest.*` (3, `BL_BUILD_FREE0R=ON` only).
+- **MainWindow teardown fix** — detach `UndoHistoryPanel` from the
+  controller-owned `UndoStack` before QObject child destruction; regression
+  `MainWindow.destroysCleanlyWithUndoHistoryPanel` (20 cycles).
 - `AutoSubtitleDialog`, `ColorSettingsPanel`, title-template picker.
 
 ## Failed Tests
 
-- None on a serial `linux-release` run (1105/1105).
-- **Parallel-only flakiness (pre-existing).** `ctest -j8` intermittently aborts
-  `MainWindow.*` tests (observed: `createsAllDockingPanels`,
-  `layoutPersistsDockVisibility`, `closeWithCleanProjectPersistsLayout`,
-  `recoveryPromptRestoresNewerAutosave`, `titleFollowsProjectAndDirtyState`,
-  `persistedShortcutOverrideIsApplied`) and once hung 15 minutes on
-  `JobManagerTest.ShutdownAbandonCancelsPending`. Reproduced unchanged at
-  `fe16642` in a clean worktree, so it is not a V2.1.1 regression. Each test
-  passes standalone; the abort is load/timing-dependent. Root-cause later
-  (likely the documented `MainWindow`-destructor × `AudioMeterEngine` /
-  `ExportWorker` races).
+- None on the final gates: OFF **1106/1106** (`-j1`, twice) and ON **1109/1109**.
+- **Fixed (2026-12-04): `MainWindow` teardown abort.** Repeated tab tests
+  aborted with `std::system_error` ("Invalid argument"). gdb pinned it to
+  `UndoHistoryPanel::~UndoHistoryPanel` calling `UndoStack::removeStateCallback`
+  on an already-destroyed recursive mutex: the panel is a later QObject child
+  than the `ProjectController` that owns the stack, and Qt destroys children in
+  creation order. `~MainWindow` now detaches the panel
+  (`setUndoStack(nullptr)`) before children unwind. Regression
+  `MainWindow.destroysCleanlyWithUndoHistoryPanel` runs 20 construct/destroy
+  cycles; it was repeated 20× (400 cycles) and the 13 `TimelineTabs.*` tests
+  were repeated 20× — all clean.
+- **`JobManagerTest.ShutdownAbandonCancelsPending`** can still take ~15 min under
+  a full run; tracked separately under Known Bugs.
 
 ## Known Bugs / Risks
 
-- **`JobManagerTest.ShutdownAbandonCancelsPending` hangs under the full
-  `linux-debug` suite.** Three `ctest` runs from 2026-11-30 are still stuck on
-  this test (PIDs 927504, 962831, 966508) after ~2 days. The test passes
-  standalone in 1 ms in both debug and release, so this is load-/timing-
-  dependent, not deterministic. Do not record it as a hard failure until it is
-  reproduced with a bounded timeout under the full suite.
+- **`JobManagerTest.ShutdownAbandonCancelsPending` can hang under a full run**
+  (observed in `linux-debug` and once in a baseline `linux-release -j8` run,
+  ~15 min). Standalone it passes in 1 ms in debug and release. Load-/timing-
+  dependent; not yet root-caused. The stale PIDs from 2026-11-30 are gone.
 - **Sub-sequence preview is a follow-up.** Each timeline tab edits its own
   `Timeline` (so the project timeline is safe and undo works), and nested edits
   are mirrored into the project store for save/export. The Preview/Mixer still
@@ -109,9 +116,13 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
   `ColorGradeGraph`, `SvgTitle`, `MultiCamClip`) and could rot silently. Each
   needs a pipeline/UI integration task before V2.1/V2.2 can be gated.
 - **`BL_BUILD_FREE0R` defaults OFF**, so a normal build ships without the
-  adapter; ensure packaging stays consistent once it is wired.
-- Stale `ctest`/test processes from the previous session are still alive;
-  harmless but should be reaped by the human before a long debug run.
+  adapter and without any frei0r effects in the Inspector. Packaging that wants
+  them must configure `-DBL_BUILD_FREE0R=ON` and ship the plugin directory; the
+  loader stays opt-in because it `dlopen()`s arbitrary shared objects.
+- **frei0r handles are never released.** `Frei0rPlugin` has no destructor, so
+  `f0r_deinit`/`dlclose` are not called when the registry drops an effect
+  (pre-existing; harmless for the process-lifetime singleton, relevant to
+  repeated load/clear cycles). Follow-up.
 
 ## Agent Status
 
@@ -132,13 +143,20 @@ Only one builder sub-agent may run at a time (per `ORCHESTRATOR.md`).
 - **Gate V2.1** (nested tabs complete → plugin loading): **signed off**.
   `TimelineTabs.*` (13) covers open/switch/close, double-click open, unnest,
   main-tab protection, `Ctrl+Tab` cycling + text-editor guard, breadcrumb, and
-  QSettings persistence/stale-id handling. `linux-release` is 1105/1105 green.
-- Recommended next task: V2.1.2 frei0r startup wiring + Inspector exposure.
+  QSettings persistence/stale-id handling. `linux-release` is 1106/1106 green.
+- **V2.1.2 frei0r** — **Done**: startup load, Inspector visibility, env/dir
+  overrides, idempotent registration, and 3 fixture-backed adapter tests
+  (option ON only; ON build 1109/1109). OpenFX/LADSPA remain not started.
+- **MainWindow teardown crash** — **fixed and regression-tested**.
+- Recommended next task: V2.1.4 `PitchCompensator` pipeline wiring, or an
+  explicit scope decision on OpenFX/LADSPA (headers absent; LADSPA needs an
+  audio-effect chain first).
 
 ## Next Actions
 
-1. Wire `loadFrei0rEffects()` at startup and expose loaded effects in the
-   Inspector; add a fixture-backed adapter test.
+1. Decide OpenFX/LADSPA scope: vendor minimal headers for OpenFX, and defer
+   LADSPA until an audio-effect chain exists (it cannot use `EffectRegistry`).
 2. Wire `PitchCompensator` into the playback/mixdown path (or explicitly defer
    with a documented decision).
-3. Re-run `linux-tsan` on the v2 batch and record the result here.
+3. Add `~Frei0rPlugin` (deinit + dlclose) and cover it.
+4. Re-run `linux-tsan` on the v2 batch and record the result here.

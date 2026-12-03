@@ -79,6 +79,26 @@ target_compile_definitions(bl_core_tests PRIVATE
     BL_TEST_MEDIA_DIR="$<TARGET_FILE_DIR:bl_core_tests>/media"
 )
 
+if(BL_BUILD_FREE0R)
+    # Minimal frei0r filter fixture, built as a dlopen-able module next to the
+    # test binary. Only needed when the opt-in adapter is enabled.
+    add_library(frei0r_tint MODULE ../fixtures/frei0r/frei0r_tint.c)
+    target_include_directories(frei0r_tint PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/frei0r
+    )
+    set_target_properties(frei0r_tint PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY $<TARGET_FILE_DIR:bl_core_tests>/frei0r
+        RUNTIME_OUTPUT_DIRECTORY $<TARGET_FILE_DIR:bl_core_tests>/frei0r
+        OUTPUT_NAME frei0r_tint
+        PREFIX ""
+    )
+    target_sources(bl_core_tests PRIVATE test_frei0r_adapter.cpp)
+    target_compile_definitions(bl_core_tests PRIVATE
+        BL_TEST_FREI0R_DIR="$<TARGET_FILE_DIR:bl_core_tests>/frei0r"
+    )
+    add_dependencies(bl_core_tests frei0r_tint)
+endif()
+
 if(WIN32)
     target_compile_definitions(bl_core_tests PRIVATE
         BL_DYNLIB_SUFFIX=".dll")

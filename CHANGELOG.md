@@ -17,8 +17,14 @@
 - **Track compositing / effects toggles.** Video tracks can bypass compositing
   or their whole effect chain; both flags serialize with the project and are
   undoable from the timeline, clip and mixer controllers.
-- **frei0r plugin adapter (opt-in).** `BL_BUILD_FREE0R` loads frei0r video
-  filters from the standard search paths and registers them as effects.
+- **frei0r plugin adapter (opt-in).** `BL_BUILD_FREE0R` now loads frei0r video
+  filters at startup (after `QApplication`, before `MainWindow`), registers
+  them as `frei0r.*` effects, and shows them in the Inspector's Add Effect menu
+  through `EffectRegistry::catalog()`. Discovery uses `BL_FREI0R_PATH`, then
+  upstream `FREI0R_PATH`, then the standard `frei0r-1` directories; repeated
+  loads are idempotent and missing directories never block startup. New
+  fixture-backed `Frei0rAdapterTest.*` coverage (real CMake MODULE plugin
+  processing BGRA pixels). Loading arbitrary `.so` files remains opt-in.
 - **Pitch compensation.** New `PitchCompensator` (phase-vocoder skeleton with
   fast/quality tiers) — foundation only, not yet wired into playback.
 - **Color grading & management foundation.** `ColorGradeGraph` (DAG with
@@ -31,6 +37,16 @@
   title editor, plus SVG loading into a `TitleSpec`.
 - **Auto-subtitle UI.** `File → Auto-Generate Subtitles…` dialog; the
   Whisper/VOSK backend is still a documented stub.
+
+### Fixed
+- **Crash on window teardown with the Undo History dock.** `UndoHistoryPanel`
+  kept a raw `UndoStack*` owned by the `ProjectController` QObject child. Qt
+  destroys children in creation order, so the controller (and its stack) died
+  before the panel's destructor called `removeStateCallback()` — locking the
+  destroyed recursive mutex aborted the process with `std::system_error`
+  ("Invalid argument"). `MainWindow` now detaches the panel before children
+  unwind. Added `MainWindow.destroysCleanlyWithUndoHistoryPanel`, which runs 20
+  construct/destroy cycles.
 
 ### Added
 - **Video filmstrips on timeline clips.** Video clips now show a strip of

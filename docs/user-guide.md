@@ -300,6 +300,14 @@ JSON field when it has no numeric sliders).
   gain grade (nine sliders). Defaults are identity; use it for shadow lift,
   highlight roll-off and midtone gamma. **Levels / Curves** handles tonal
   curves via its black/white/gamma plus five control points.
+- **Third-party frei0r effects (opt-in).** If Bucharest Lite was built with
+  `BL_BUILD_FREE0R=ON`, frei0r filters found at startup are listed in **Add…**
+  alongside the built-ins and expose their numeric parameters as sliders. Set
+  `BL_FREI0R_PATH` (colon-separated directories) before launching to load
+  filters from a custom location; otherwise `FREI0R_PATH` and the standard
+  `frei0r-1` directories are searched. Plugins are shared libraries loaded into
+  the app, so only point this at effects you trust. The default build has no
+  frei0r support.
 
 ## Masks (roto)
 

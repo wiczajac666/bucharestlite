@@ -484,3 +484,57 @@ the Inspector dock hosts a real `InspectorPanel`. UI tests run under
 `linux-tsan` via `ctest --preset linux-tsan` (which injects
 `TSAN_OPTIONS=ignore_interceptors_accesses=1` to filter Qt6-internal allocator
 races such as `QArrayData::reallocateUnaligned`).
+
+## Third-party video effects (frei0r)
+
+The frei0r adapter (`src/plugins/frei0r/frei0r_adapter.cpp`) is **opt-in**
+because it `dlopen()`s arbitrary shared objects. Configure a build with:
+
+```sh
+cmake -S . -B build/linux-release-frei0r -DCMAKE_BUILD_TYPE=Release \
+      -DBL_BUILD_TESTS=ON -DBL_BUILD_EXPORT=ON -DBL_BUILD_FREE0R=ON
+cmake --build build/linux-release-frei0r -j32
+```
+
+`BL_BUILD_FREE0R` defaults to **OFF**. In that configuration
+`include/bl_plugins/frei0r_adapter.hpp` provides inline no-ops, so callers do
+not need their own `#ifdef`s and the app still compiles and starts normally.
+The adapter itself is Unix-only (`dlopen`/`dirent`); keep the option OFF on
+Windows until a LoadLibrary path exists.
+
+**Startup and discovery.** `src/ui/app/main.cpp` calls
+`bl::loadFrei0rEffects()` after `QApplication` is constructed and before
+`MainWindow` (which builds the Inspector's Add Effect menu). Directories are
+searched in this order:
+
+1. `BL_FREI0R_PATH` — Bucharest Lite extension, colon-separated.
+2. `FREI0R_PATH` — upstream variable, colon-separated.
+3. `$HOME/.frei0r-1/lib`, `/usr/local/lib/frei0r-1`, `/usr/lib/frei0r-1`.
+
+Either environment variable *replaces* the default list, matching the upstream
+`FREI0R_PATH` contract. Vendor subdirectories are scanned recursively. A
+missing or unreadable directory is ignored; startup never fails because of
+plugins. Loading is idempotent — an effect name already present in the registry
+is skipped.
+
+**Registration and UI.** Each filter registers as `frei0r.<plugin name>` in
+`EffectRegistry`, so it appears in `InspectorPanel`'s Add Effect menu without a
+dedicated code path: the menu iterates `EffectRegistry::catalog()` when the
+panel is constructed. `catalog()` is computed on demand and is not cached, so
+the startup ordering above is the only requirement.
+
+**Frame and parameter mapping.** Only filter plugins with the BGRA8888 or
+RGBA8888 colour model are wrapped. frei0r requires contiguous frames whose
+width and height are multiples of 8; buffers with row padding or other
+dimensions are staged through a padded copy, so the adapter never reads or
+writes past the source frame. Numeric/boolean/colour/position parameters become
+`ParamSpec` entries keyed `param_0`, `param_1`, … and default to 0.5/0.
+
+**Tests.** `tests/fixtures/frei0r/frei0r_tint.c` is a minimal filter (one double
+`Gain` parameter; 0.5 is identity, 1.0 doubles B/G/R) built as the CMake MODULE
+library `frei0r_tint` into `<build>/tests/unit/frei0r/`.
+`tests/unit/test_frei0r_adapter.cpp` (`Frei0rAdapterTest.*`) is compiled only
+when `BL_BUILD_FREE0R=ON`; it calls
+`bl::loadFrei0rEffectsFromDirectory()` so the environment is not involved,
+asserts the id is in `catalog()`, instantiates through `EffectRegistry`, and
+processes a 16×16 BGRA frame with a non-identity parameter.
