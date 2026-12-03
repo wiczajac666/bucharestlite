@@ -709,3 +709,22 @@ TEST(MainWindow, timeFormatTogglePersistsAndDrivesPanel) {
         EXPECT_TRUE(frames->isChecked());
     }
 }
+
+// Regression: UndoHistoryPanel keeps a raw UndoStack* owned by the
+// ProjectController child. QObject destroys children in creation order, so the
+// controller (and its stack) used to die before the panel's destructor called
+// removeStateCallback() on it — locking the destroyed recursive_mutex aborted
+// the process with std::system_error ("Invalid argument"). Repeated
+// construction/destruction with a project open makes the old ordering fail
+// reliably (observed ~1 in 8 single destructions).
+TEST(MainWindow, destroysCleanlyWithUndoHistoryPanel) {
+    ensureApp();
+    QTemporaryDir dir;
+    TempSettings storage(dir);
+    for (int i = 0; i < 20; ++i) {
+        bl::ui::MainWindow window(nullptr, &storage.settings);
+        window.setPromptOnCloseEnabled(false);
+        window.controller()->newProject(QStringLiteral("TearDown"));
+        QApplication::processEvents();
+    }
+}

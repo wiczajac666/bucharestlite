@@ -139,6 +139,14 @@ MainWindow::MainWindow(QWidget* parent, QSettings* settings) : QMainWindow(paren
 }
 
 MainWindow::~MainWindow() {
+    // UndoHistoryPanel is a QObject child that keeps a raw UndoStack* owned by
+    // the ProjectController child. QObject destroys children in creation order,
+    // so the controller (created first) would take the stack down before the
+    // panel's destructor calls removeStateCallback() on it. Detach while the
+    // stack is still alive; the panel's destructor then has nothing to do.
+    if (undoHistoryPanel_) {
+        undoHistoryPanel_->setUndoStack(nullptr);
+    }
     if (fullScreenPreviewWindow_) {
         // Put the single preview panel back in its dock before the widget tree
         // unwinds, so it is torn down in the usual place.
