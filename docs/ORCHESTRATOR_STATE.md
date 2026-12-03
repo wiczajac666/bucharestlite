@@ -38,7 +38,7 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
 | Task | Owner | Priority | Status | Depends on | Notes |
 |---|---|---|---|---|---|
 | V2.1.1 Nested-sequence tabbed UI | Frontend | P0 | **Done** | nested model (done) | `TimelineDock` owns `TimelineTabBar` + one `TimelinePanel`/`Timeline` per sub-sequence; double-click a nested clip opens a tab, `Ctrl+Tab`/`Ctrl+Shift+Tab` cycle tabs, the breadcrumb returns to the parent, and `timeline/openSequences`/`timeline/activeSequence` persist. 13 `TimelineTabs.*` offscreen tests. |
-| V2.1.2 frei0r adapter | Plugins | P0 | **Beta** | — | `src/plugins/frei0r/frei0r_adapter.cpp`, `BL_BUILD_FREE0R` (default **OFF**); **not called at startup**, so it never registers. Needs a startup hook + Inspector visibility + a fixture test. |
+| V2.1.2 frei0r adapter | Plugins | P0 | **In progress** | — | `src/plugins/frei0r/frei0r_adapter.cpp`, `BL_BUILD_FREE0R` (default **OFF**). Builder-Plugins task: startup hook, Inspector visibility via `EffectRegistry::catalog()`, test-dir override, fixture-backed test. |
 | V2.1.2 OpenFX / LADSPA adapters | Plugins | P0 | **Not started** | frei0r wiring | No sources yet. |
 | V2.1.3 Multi-cam | Backend + Frontend | P1 | **Foundation** | — | `MultiCamClip` (angles, segments, `switchAngle`, `flatten`, JSON) only. No tests, no multi-stream probe, no sync, no viewer, no export. |
 | V2.1.4 Pitch compensation | Backend | P1 | **Foundation** | — | `PitchCompensator` + 6 tests; not used by `TrackStrip`/`PlaybackAudioSource`. `BL_BUILD_RUBBERBAND` option exists but is unwired. |
