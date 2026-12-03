@@ -5,8 +5,9 @@
 > automated tests, and keeps the task queue below current.
 >
 > **Last updated:** 2026-12-04
-> **Current sprint:** v2.0 foundations — V2.1.1 (nested-sequence tabs) and
-> V2.1.2 (frei0r loading) are complete; OpenFX/LADSPA adapters are next.
+> **Current sprint:** v2.0 foundations — V2.1.1 and V2.1.2 (frei0r) are signed
+> off; V2.1.4 pitch compensation is in progress. OpenFX/LADSPA is deferred to
+> its own slice (see Task Queue).
 > **Gate discipline:** `ctest --preset linux-release` green before any merge.
 
 ---
@@ -41,9 +42,9 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
 |---|---|---|---|---|---|
 | V2.1.1 Nested-sequence tabbed UI | Frontend | P0 | **Done** | nested model (done) | `TimelineDock` owns `TimelineTabBar` + one `TimelinePanel`/`Timeline` per sub-sequence; double-click a nested clip opens a tab, `Ctrl+Tab`/`Ctrl+Shift+Tab` cycle tabs, the breadcrumb returns to the parent, and `timeline/openSequences`/`timeline/activeSequence` persist. 13 `TimelineTabs.*` offscreen tests. |
 | V2.1.2 frei0r adapter | Plugins | P0 | **Done** | — | `BL_BUILD_FREE0R` (default **OFF**) now loads at startup (`main.cpp`, before `MainWindow`), registers `frei0r.*` effects visible in the Inspector via `EffectRegistry::catalog()`, supports `BL_FREI0R_PATH` and `loadFrei0rEffectsFromDirectory()`, and is idempotent. Fixture-backed `Frei0rAdapterTest.*` (3) run only with the option ON. |
-| V2.1.2 OpenFX / LADSPA adapters | Plugins | P0 | **Not started** | frei0r wiring | No sources yet. No `ladspa.h`/`ofxCore.h` on this box (vendor minimal headers). LADSPA is **audio-only** and has no audio-effect chain to plug into — needs a scope decision; wiring `PitchCompensator` is the closer win. |
+| V2.1.2 OpenFX / LADSPA adapters | Plugins | P0 | **Deferred** | frei0r wiring | No `ladspa.h`/`ofxCore.h` on this box. LADSPA is **audio-only** and has no audio-effect chain to attach to. OpenFX needs a hand-rolled host ABI (property/param/image suites) + fixture; scheduled as its own slice after V2.1.4. Decision recorded rather than faking coverage. |
 | V2.1.3 Multi-cam | Backend + Frontend | P1 | **Foundation** | — | `MultiCamClip` (angles, segments, `switchAngle`, `flatten`, JSON) only. No tests, no multi-stream probe, no sync, no viewer, no export. |
-| V2.1.4 Pitch compensation | Backend | P1 | **Foundation** | — | `PitchCompensator` + 6 tests; not used by `TrackStrip`/`PlaybackAudioSource`. `BL_BUILD_RUBBERBAND` option exists but is unwired. |
+| V2.1.4 Pitch compensation | Backend | P1 | **In progress** | — | `PitchCompensator` + 6 tests. Builder-Backend: pitch-stability validation, streaming wrapper, `ProjectSettings` toggle (default off), preview + export wiring. `BL_BUILD_RUBBERBAND` stays unwired (custom phase vocoder is the plan). |
 | V2.1.5 Online resources | Backend | P2 | **Not started** | — | Pexels/Pixabay/Freesound. |
 | V2.1.6 Auto-subtitles | Backend + Frontend | P2 | **Beta (stub)** | — | `File → Auto-Generate Subtitles…` + `AutoSubtitleDialog` wired; `SubtitleGenerator` returns *unavailable* — no Whisper/VOSK backend. |
 | V2.2.1 Video stabilization | Backend | P1 | **Foundation** | motion tracking | Analyzer + applier + 4 tests; no compositor/UI integration. |
