@@ -665,3 +665,74 @@ their time-0 value; they are not faked or silently approximated.
 when `BL_BUILD_OPENFX=ON`; it loads the fixture directory explicitly, checks
 the catalog id, confirms repeated loads are idempotent, and renders a 16×16
 BGRA frame with a non-identity parameter.
+
+## Third-party audio effects (LADSPA)
+
+The LADSPA host (`src/audio/ladspa_host.cpp` plus
+`src/audio/audio_effect_chain.cpp`) is an **opt-in** audio-insert backend.
+Plugins are arbitrary shared objects, so `BL_BUILD_LADSPA` defaults to **OFF**
+and a separate build directory is used:
+
+```sh
+cmake -S . -B build/linux-release-ladspa -DCMAKE_BUILD_TYPE=Release \
+      -DBL_BUILD_TESTS=ON -DBL_BUILD_EXPORT=ON -DBL_BUILD_LADSPA=ON
+cmake --build build/linux-release-ladspa -j32
+```
+
+With the option OFF the header supplies inline no-ops and the chain is an
+empty stub, so default builds and exports are unchanged. The host is Unix-only
+(`dlopen`/`dirent`), matching the frei0r and OpenFX adapters.
+
+**SDK.** `third_party/ladspa/ladspa.h` is the official LADSPA 1.1 header
+(LGPL-2.1-or-later; see `third_party/ladspa/README.md`). It is an interface
+definition only — no SDK code is linked into the application.
+
+**Discovery.** `bl::loadLadspaEffects()` searches, in order:
+
+1. `BL_LADSPA_PATH` (colon-separated),
+2. `LADSPA_PATH`,
+3. `$HOME/.ladspa`, `/usr/local/lib/ladspa`, `/usr/lib/ladspa`,
+   `/usr/lib64/ladspa`.
+
+Subdirectories are scanned up to three levels deep. Every `.so` exposing
+`ladspa_descriptor()` is probed; plugins without at least one audio input and
+one audio output are skipped, and a library that yields no usable descriptor is
+`dlclose`d. Loading is idempotent: an id that is already registered is skipped.
+`bl::loadLadspaEffectsFromDirectory()` loads an explicit directory for tests.
+
+**Registration.** Each descriptor registers as `ladspa.<UniqueID>` with its
+`Name` (or `Label`) as the display label. `main.cpp` mirrors the ids into
+`EffectRegistry::registerAudioEffect()` so the Inspector's Add Effect menu lists
+them next to video effects; the shared clip effect stack can therefore hold
+both, and video code ignores `ladspa.*` ids.
+
+**Parameters.** Control input ports become `ParamSpec` entries keyed
+`port_<index>`. Bounds come from `LADSPA_PortRangeHint` (sample-rate hints are
+scaled at 48 kHz for the UI), and defaults follow the LADSPA hint table
+(minimum/low/middle/high/maximum/0/1/100/440, log-interpolated when the port is
+logarithmic). Values are read from the effect's JSON at render time, falling
+back to the plugin default, so old projects keep working.
+
+**Rendering.** `AudioEffectChain` owns one instance per enabled `ladspa.*`
+effect in a clip's stack. A stereo plugin runs once on the L/R pair; a mono
+plugin runs once per host channel. The chain is rebuilt only when the enabled
+id list changes (a cheap id comparison otherwise), and `reset()` re-activates
+every instance after a seek so delay/reverb tails do not leak across
+positions. Preview (`PreviewPanel::audioFeederLoop`) and export
+(`TimelineMixdown`) both use the same class, so a plugin sounds identical in
+both. Effects run before clip/track gain and pan, matching the order of the
+video effect stack.
+
+**Scope.** Only mono and stereo inserts are hosted. Surround layouts, plugins
+with more than two audio inputs/outputs, and audio generators are skipped
+rather than faked. Control *output* ports are connected but not exposed in the
+UI.
+
+**Tests.** `tests/fixtures/ladspa/ladspa_test_gain.c` exports a stereo and a
+mono gain descriptor (UniqueIDs 91001/91002, control 0..2, default 1.0) and is
+built as the MODULE library `ladspa_test_gain`. `tests/unit/test_ladspa_host.cpp`
+(`LadspaHostTest.*`, 7 tests) covers discovery/catalog/bounds, idempotency,
+stereo in-place gain, the default control, mono-per-channel operation, bypass
+of disabled effects, and safe reset/unknown ids. `tests/ui/test_mixdown.cpp`
+adds `Mixdown.LadspaInsertScalesClipAudio`, which proves the insert runs in the
+export mixdown.

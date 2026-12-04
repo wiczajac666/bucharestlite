@@ -1,8 +1,10 @@
 #include "app/main_window.hpp"
 
+#include <bl_audio/ladspa_host.hpp>
 #include <bl_core/logger.hpp>
 #include <bl_plugins/frei0r_adapter.hpp>
 #include <bl_plugins/openfx_adapter.hpp>
+#include <bl_render/effect.hpp>
 
 #include <QApplication>
 
@@ -32,6 +34,22 @@ int main(int argc, char** argv) {
                                    std::to_string(openfxCount) + " effect(s)");
     } else {
         BL_LOG_DEBUG("plugins", "openfx: no effects registered");
+    }
+
+    // LADSPA plugins are audio inserts. The host lives in bl_audio; the ids are
+    // mirrored into the effect registry so the Inspector lists them next to
+    // video effects and the shared clip effect stack can carry them.
+    bl::loadLadspaEffects();
+    for (const bl::LadspaPluginInfo& plugin : bl::ladspaCatalog()) {
+        bl::EffectRegistry::instance().registerAudioEffect(plugin.id,
+                                                           plugin.label);
+    }
+    const size_t ladspaCount = bl::ladspaEffectCount();
+    if (ladspaCount > 0) {
+        BL_LOG_INFO("plugins", "ladspa: registered " +
+                                   std::to_string(ladspaCount) + " effect(s)");
+    } else {
+        BL_LOG_DEBUG("plugins", "ladspa: no effects registered");
     }
 
     bl::ui::MainWindow window;

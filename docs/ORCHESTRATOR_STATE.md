@@ -5,9 +5,8 @@
 > automated tests, and keeps the task queue below current.
 >
 > **Last updated:** 2026-12-04
-> **Current sprint:** v2.0 foundations — V2.1.1, V2.1.2 (frei0r + OpenFX) and
-> V2.1.4 (pitch compensation) are done. LADSPA is deferred until an
-> audio-effect chain exists (see Task Queue).
+> **Current sprint:** v2.0 foundations — V2.1.1, V2.1.2 (frei0r + OpenFX),
+> V2.1.3 (LADSPA audio inserts) and V2.1.4 (pitch compensation) are done.
 > **Gate discipline:** `ctest --preset linux-release` green before any merge.
 
 ---
@@ -21,7 +20,8 @@
 | Tests | **1127/1127 passed** (`-j1`, 2676 s / 44.6 min) |
 | frei0r build | `build/linux-release-frei0r` (`BL_BUILD_FREE0R=ON`) — **1130/1130 passed** (`ctest --test-dir ... -j1`); includes 3 `Frei0rAdapterTest.*` |
 | OpenFX build | `build/linux-release-openfx` (`BL_BUILD_OPENFX=ON`) — **1130/1130 passed** (`ctest --test-dir ... -j1`); includes 3 `OpenFXAdapterTest.*` |
-| Tree | V2.1.2 frei0r + OpenFX and teardown fix merged (see git log) |
+| LADSPA build | `build/linux-release-ladspa` (`BL_BUILD_LADSPA=ON`) — **1135/1135 passed** (`ctest --test-dir ... -j1`, 4331 s / 72 min); includes 7 `LadspaHostTest.*` and `Mixdown.LadspaInsertScalesClipAudio` |
+| Tree | V2.1.2 frei0r + OpenFX, V2.1.3 LADSPA and teardown fix merged (see git log) |
 
 **Serial runs are authoritative.** The intermittent `MainWindow.*` /
 `TimelineTabs.*` "Subprocess aborted" failures were tracked to a real
@@ -44,7 +44,7 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
 | V2.1.1 Nested-sequence tabbed UI | Frontend | P0 | **Done** | nested model (done) | `TimelineDock` owns `TimelineTabBar` + one `TimelinePanel`/`Timeline` per sub-sequence; double-click a nested clip opens a tab, `Ctrl+Tab`/`Ctrl+Shift+Tab` cycle tabs, the breadcrumb returns to the parent, and `timeline/openSequences`/`timeline/activeSequence` persist. 13 `TimelineTabs.*` offscreen tests. |
 | V2.1.2 frei0r adapter | Plugins | P0 | **Done** | — | `BL_BUILD_FREE0R` (default **OFF**) now loads at startup (`main.cpp`, before `MainWindow`), registers `frei0r.*` effects visible in the Inspector via `EffectRegistry::catalog()`, supports `BL_FREI0R_PATH` and `loadFrei0rEffectsFromDirectory()`, and is idempotent. Fixture-backed `Frei0rAdapterTest.*` (3) run only with the option ON. |
 | V2.1.2 OpenFX adapter | Plugins | P0 | **Done** | frei0r wiring | `BL_BUILD_OPENFX` (default **OFF**) hosts real OFX filter plugins: vendored BSD-3-Clause headers in `third_party/openfx/`, host-side property/image-effect/parameter suites, `.ofx.bundle`/directory/bare-binary discovery (`BL_OPENFX_PATH`, `OFX_PLUGIN_PATH`, standard `openfx` dirs), `openfx.*` registration in `EffectRegistry`, and BGRA↔RGBA render with double/integer/boolean params. Scope is CPU filters with 8-bit RGBA only — generators, transitions, GPU/OpenGL, overlays and multi-input effects are skipped, not faked. Fixture-backed `OpenFXAdapterTest.*` (3) run only with the option ON. |
-| V2.1.2 LADSPA adapter | Plugins | P3 | **Deferred** | audio-effect chain | LADSPA is an **audio-effect** API and the project has no audio-effect chain to attach to; an adapter would register effects nothing can render. Revisit when an audio-effect pipeline exists. |
+| V2.1.3 LADSPA adapter | Plugins | P3 | **Done** | — | `BL_BUILD_LADSPA` (default **OFF**) hosts real LADSPA mono/stereo inserts: vendored LGPL `ladspa.h` in `third_party/ladspa/`, `ladspa.<UniqueID>` registration, control ports as `ParamSpec` (`port_<index>`), and `AudioEffectChain` wired into both preview playback and export mixdown (before clip/track gain/pan). Discovery uses `BL_LADSPA_PATH`, `LADSPA_PATH` and the standard `ladspa` dirs; loads are idempotent. Surround layouts and audio generators are skipped, not faked. Fixture-backed `LadspaHostTest.*` (7) plus `Mixdown.LadspaInsertScalesClipAudio` run only with the option ON. |
 | V2.1.3 Multi-cam | Backend + Frontend | P1 | **Foundation** | — | `MultiCamClip` (angles, segments, `switchAngle`, `flatten`, JSON) only. No tests, no multi-stream probe, no sync, no viewer, no export. |
 | V2.1.4 Pitch compensation | Backend | P1 | **Done** | — | Streaming `PitchCompensator` + `PitchStretcher`, `ProjectSettings` toggle (default off, Fast/Quality tiers), preview + export wiring, Tools menu/undo, persistence, and 21 new tests. `BL_BUILD_RUBBERBAND` stays unwired (custom phase vocoder). |
 | V2.1.5 Online resources | Backend | P2 | **Not started** | — | Pexels/Pixabay/Freesound. |
@@ -63,8 +63,8 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
 ## Dependencies
 
 - V2.1.2 OpenFX depends on the frei0r load path proving out (startup hook,
-  registry, `ParamSpec` mapping — done and fixture-tested). LADSPA additionally
-  depends on an audio-effect chain (not present).
+  registry, `ParamSpec` mapping — done and fixture-tested). V2.1.3 LADSPA
+  depends on `AudioEffectChain` in the preview/export audio paths (done).
 - V2.2.1 stabilization depends on V2.2.2 motion tracking data.
 - V2.3.4 razor-split depends on the existing A/V link groups (`UI-18`).
 
@@ -166,8 +166,12 @@ Only one builder sub-agent may run at a time (per `ORCHESTRATOR.md`).
   `OpenFXAdapterTest.*` (option ON only) cover discovery/catalog, idempotency,
   and pixel processing. Not hosted: generators/transitions, GPU/OpenGL,
   overlays, multi-input effects.
-- **LADSPA** — **deferred**: audio-effect API with no audio-effect chain to
-  attach to; decided not to fake coverage.
+- **V2.1.3 LADSPA** — **Done**: vendored official `ladspa.h` (LGPL),
+  `ladspa.<UniqueID>` discovery/registration, control-port `ParamSpec`
+  mapping, and `AudioEffectChain` shared by preview playback and export
+  mixdown (stereo once, mono per channel, reset on seek). 7 fixture-backed
+  `LadspaHostTest.*` plus `Mixdown.LadspaInsertScalesClipAudio` (option ON
+  only). Not hosted: surround layouts, >2 audio ports, audio generators.
 - **MainWindow teardown crash** — **fixed and regression-tested**.
 - Recommended next task: multi-cam (§V2.1.3) or the online-resource backend.
 
@@ -176,4 +180,5 @@ Only one builder sub-agent may run at a time (per `ORCHESTRATOR.md`).
 1. Run `linux-tsan` on the v2 batch and record the result here.
 2. Multi-cam: turn the `MultiCamClip` foundation into a usable workflow
    (multi-stream probe, sync, viewer, export).
-3. Revisit LADSPA only after an audio-effect pipeline exists.
+3. LADSPA follow-ups: expose control outputs, add an audio-generator path if
+   one is ever needed, and cover the preview feeder with a fixture test.

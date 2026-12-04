@@ -10,6 +10,8 @@ add_library(bl_audio STATIC
     audio_meter_engine.cpp
     pitch_compensator.cpp
     pitch_stretcher.cpp
+    ladspa_host.cpp
+    audio_effect_chain.cpp
 )
 
 add_library(bl::audio ALIAS bl_audio)
@@ -32,6 +34,17 @@ endif()
 
 if(BL_BUILD_RUBBERBAND)
     target_compile_definitions(bl_audio PUBLIC BL_BUILD_RUBBERBAND=1)
+endif()
+
+if(BL_BUILD_LADSPA)
+    set(LADSPA_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/ladspa)
+    if(NOT EXISTS ${LADSPA_INCLUDE_DIR}/ladspa.h)
+        message(FATAL_ERROR
+            "BL_BUILD_LADSPA=ON but third_party/ladspa/ladspa.h is missing")
+    endif()
+    target_include_directories(bl_audio PRIVATE ${LADSPA_INCLUDE_DIR})
+    target_compile_definitions(bl_audio PUBLIC BL_BUILD_LADSPA=1)
+    target_link_libraries(bl_audio PUBLIC ${CMAKE_DL_LIBS})
 endif()
 
 bl_enable_warnings(bl_audio)

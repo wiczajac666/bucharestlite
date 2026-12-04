@@ -49,6 +49,25 @@ target_compile_definitions(bl_ui_tests PRIVATE
 
 bl_enable_warnings(bl_ui_tests)
 
+if(BL_BUILD_LADSPA)
+    # Same LADSPA fixture as the unit tests, staged next to the UI test binary
+    # so the export mixdown test can apply a real audio insert.
+    add_library(ladspa_ui_test_gain MODULE ../fixtures/ladspa/ladspa_test_gain.c)
+    target_include_directories(ladspa_ui_test_gain PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/ladspa
+    )
+    set_target_properties(ladspa_ui_test_gain PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY $<TARGET_FILE_DIR:bl_ui_tests>/ladspa
+        RUNTIME_OUTPUT_DIRECTORY $<TARGET_FILE_DIR:bl_ui_tests>/ladspa
+        OUTPUT_NAME ladspa_test_gain
+        PREFIX ""
+    )
+    target_compile_definitions(bl_ui_tests PRIVATE
+        BL_TEST_LADSPA_DIR="$<TARGET_FILE_DIR:bl_ui_tests>/ladspa"
+    )
+    add_dependencies(bl_ui_tests ladspa_ui_test_gain)
+endif()
+
 # Fixtures must exist before the POST_BUILD copy below stages them next to
 # the test binary; force the generation order regardless of build scheduling.
 add_dependencies(bl_ui_tests bl_media_fixtures)

@@ -2,6 +2,7 @@
 
 #include "transport/transport_controller.hpp"
 
+#include <bl_audio/audio_effect_chain.hpp>
 #include <bl_audio/audio_engine.hpp>
 #include <bl_audio/audio_meter_analysis.hpp>
 #include <bl_audio/pitch_stretcher.hpp>
@@ -172,6 +173,12 @@ private:
     };
     std::unordered_map<std::string, std::unique_ptr<ClipStretchState>>
         audioStretchers_;
+
+    // Per-clip LADSPA insert chains for preview playback, created on demand.
+    std::unordered_map<std::string, std::unique_ptr<bl::AudioEffectChain>>
+        audioEffectChains_;
+    // Scratch for the non-pitch path so effects run before gain/pan mixing.
+    bl::AudioBuffer effectScratch_;
     // Reused block scratch (sized to the current chunk, never per-sample).
     bl::AudioBuffer stretchInput_;
     bl::AudioBuffer stretchOutput_;

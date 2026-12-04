@@ -1,6 +1,7 @@
 #include "panels/inspector_panel.hpp"
 #include "panels/param_slider.hpp"
 
+#include <bl_audio/ladspa_host.hpp>
 #include <bl_timeline/clip.hpp>
 #include <bl_timeline/keyframes.hpp>
 #include <bl_render/effect.hpp>
@@ -603,10 +604,15 @@ QWidget* InspectorPanel::buildEffectSection(QWidget* parent) {
     effectAdd_->setObjectName(QStringLiteral("inspectorEffectAdd"));
     effectAddMenu_ = new QMenu(effectAdd_);
     for (const std::string& id : bl::EffectRegistry::instance().catalog()) {
-        const bl::IEffect* fx = bl::EffectRegistry::instance().find(id);
-        if (!fx) continue;
-        auto* action = effectAddMenu_->addAction(
-            QString::fromStdString(std::string(fx->displayName())));
+        std::string label;
+        if (const bl::IEffect* fx = bl::EffectRegistry::instance().find(id)) {
+            label = std::string(fx->displayName());
+        } else {
+            label = bl::EffectRegistry::instance().audioEffectDisplayName(id);
+        }
+        if (label.empty()) continue;
+        auto* action =
+            effectAddMenu_->addAction(QString::fromStdString(label));
         action->setData(QString::fromStdString(id));
     }
     effectAdd_->setMenu(effectAddMenu_);
@@ -822,6 +828,33 @@ void InspectorPanel::onKeyframeCellChanged(int row, int column) {
     emit clipChanged();
 }
 
+namespace {
+
+// Parameter schema for any effect id: video effects expose it through IEffect,
+// audio-only effects (LADSPA) through the plugin metadata. Kept in one place so
+// the Add menu and the slider editor agree.
+std::vector<bl::ParamSpec> effectParamSpecs(const std::string& id) {
+    if (const bl::IEffect* fx = bl::EffectRegistry::instance().find(id)) {
+        return fx->paramSpecs();
+    }
+    std::vector<bl::ParamSpec> specs;
+    if (const bl::LadspaPluginInfo* plugin = bl::findLadspaPlugin(id)) {
+        specs.reserve(plugin->controls.size());
+        for (const bl::LadspaControlSpec& control : plugin->controls) {
+            bl::ParamSpec spec;
+            spec.key = "port_" + std::to_string(control.port);
+            spec.label = control.label;
+            spec.min = control.min;
+            spec.max = control.max;
+            spec.def = control.def;
+            specs.push_back(std::move(spec));
+        }
+    }
+    return specs;
+}
+
+} // namespace
+
 void InspectorPanel::addEffectById(const QString& effectId) {
     if (suppress_ || !currentFlat_.has_value()) return;
     if (effectId.isEmpty()) return;
@@ -832,10 +865,8 @@ void InspectorPanel::addEffectById(const QString& effectId) {
 
     EffectInstance effect;
     effect.effectId = effectId.toStdString();
-    if (const bl::IEffect* fx =
-            bl::EffectRegistry::instance().find(effect.effectId)) {
-        effect.params = bl::makeDefaultParams(fx->paramSpecs());
-    }
+    const std::vector<bl::ParamSpec> specs = effectParamSpecs(effect.effectId);
+    if (!specs.empty()) effect.params = bl::makeDefaultParams(specs);
 
     editor_.addEffect(*currentFlat_, currentId_, effect);
     reloadFromModel();
@@ -962,11 +993,8 @@ void InspectorPanel::rebuildEffectParams(const EffectInstance& effect) {
     }
     paramSliders_.clear();
 
-    std::vector<bl::ParamSpec> specs;
-    if (const bl::IEffect* fx =
-            bl::EffectRegistry::instance().find(effect.effectId)) {
-        specs = fx->paramSpecs();
-    }
+    const std::vector<bl::ParamSpec> specs =
+        effectParamSpecs(effect.effectId);
 
     // Effects without parameter specs keep the raw JSON editor.
     effectSliders_->setVisible(!specs.empty());

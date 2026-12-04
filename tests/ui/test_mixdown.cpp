@@ -1,3 +1,4 @@
+#include <bl_audio/ladspa_host.hpp>
 #include <bl_core/builtin_plugins.hpp>
 #include <bl_core/codec_registry.hpp>
 #include <bl_core/demuxer.hpp>
@@ -35,6 +36,10 @@
 
 #ifndef BL_TEST_MEDIA_DIR
 #define BL_TEST_MEDIA_DIR "."
+#endif
+
+#ifndef BL_TEST_LADSPA_DIR
+#define BL_TEST_LADSPA_DIR "."
 #endif
 
 namespace {
@@ -271,6 +276,40 @@ TEST(Mixdown, ClipGainScalesAmplitude) {
             : rmsOf(half.samples) / rmsOf(full.samples);
     EXPECT_NEAR(ratio, 0.5, 0.1);
 }
+
+#if defined(BL_BUILD_LADSPA)
+TEST(Mixdown, LadspaInsertScalesClipAudio) {
+    bl::loadLadspaEffectsFromDirectory(BL_TEST_LADSPA_DIR);
+    ASSERT_NE(bl::findLadspaPlugin("ladspa.91001"), nullptr)
+        << "LADSPA fixture must be loadable from " << BL_TEST_LADSPA_DIR;
+
+    TimelineMixdownOptions opts;
+    opts.sampleRate = 48000;
+    opts.channels = 2;
+
+    MixFixture refFx;
+    ASSERT_TRUE(refFx.load());
+    refFx.addClip("av", "c1");
+    Collected full;
+    ASSERT_TRUE(collectAll(opts, refFx, full));
+
+    MixFixture fx;
+    ASSERT_TRUE(fx.load());
+    fx.addClip("av", "c1");
+    bl::EffectInstance effect;
+    effect.effectId = "ladspa.91001"; // stereo gain fixture
+    effect.params["port_4"] = 0.5;    // half gain
+    ASSERT_TRUE(fx.seq.audioTracks[0].addClipEffect("c1", effect));
+    Collected half;
+    ASSERT_TRUE(collectAll(opts, fx, half));
+
+    const double ratio =
+        half.samples.empty() || full.samples.empty()
+            ? 0.0
+            : rmsOf(half.samples) / rmsOf(full.samples);
+    EXPECT_NEAR(ratio, 0.5, 0.1) << "LADSPA insert must run in the mixdown";
+}
+#endif
 
 TEST(Mixdown, ExtractWindowBoundsThePass) {
     MixFixture fx;

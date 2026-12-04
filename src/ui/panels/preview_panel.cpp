@@ -3,6 +3,7 @@
 #include "app/project_controller.hpp"
 #include "render/gl_compositor_backend.hpp"
 
+#include <bl_audio/audio_effect_chain.hpp>
 #include <bl_audio/audio_engine.hpp>
 #include <bl_core/builtin_plugins.hpp>
 #include <bl_core/demuxer.hpp>
@@ -473,6 +474,7 @@ void PreviewPanel::stopAudio() {
 void PreviewPanel::resetAudioReaders() {
     audioReaders_.clear();
     audioStretchers_.clear();
+    audioEffectChains_.clear();
 }
 
 void PreviewPanel::audioPlaybackLoop() {
@@ -611,6 +613,25 @@ void PreviewPanel::audioFeederLoop() {
                     controller_->project().settings.pitchCompensation &&
                     needsStretch && !clip.speed.reversed;
 
+                // Runs the clip's enabled LADSPA inserts in place. Preview and
+                // export share AudioEffectChain, so a plugin sounds the same in
+                // both; video effects in the same list are ignored here.
+                const auto runAudioEffects = [&](float* left, float* right) {
+                    bool any = false;
+                    for (const bl::EffectInstance& fx : clip.effects) {
+                        if (fx.enabled && fx.effectId.rfind("ladspa.", 0) == 0) {
+                            any = true;
+                            break;
+                        }
+                    }
+                    if (!any) return;
+                    auto& chain = audioEffectChains_[clip.id];
+                    if (!chain) {
+                        chain = std::make_unique<bl::AudioEffectChain>(48000, 2);
+                    }
+                    chain->process(left, right, count, clip.effects);
+                };
+
                 if (usePitch) {
                     const bl::PitchQuality quality =
                         controller_->project()
@@ -660,6 +681,8 @@ void PreviewPanel::audioFeederLoop() {
                         stretchOutput_.channelData(0),
                         stretchOutput_.channelData(1)};
                     state.stretcher.pullPlanar(outPlanes, count, 2);
+                    runAudioEffects(stretchOutput_.channelData(0),
+                                    stretchOutput_.channelData(1));
 
                     for (uint32_t i = 0; i < count; ++i) {
                         mix.channelData(0)[offset + i] +=
@@ -695,6 +718,8 @@ void PreviewPanel::audioFeederLoop() {
 
                 const uint32_t copy = std::min(produced, count);
 
+                effectScratch_.resize(count, 2);
+                effectScratch_.clear();
                 for (uint32_t i = 0; i < copy; ++i) {
                     float left = 0.0f;
                     float right = 0.0f;
@@ -715,10 +740,20 @@ void PreviewPanel::audioFeederLoop() {
                                 (tmp.channelData(1)[i1] -
                                  tmp.channelData(1)[i0]) * frac;
                     }
+                    effectScratch_.channelData(0)[i] = left;
+                    effectScratch_.channelData(1)[i] = right;
+                }
+
+                runAudioEffects(effectScratch_.channelData(0),
+                                effectScratch_.channelData(1));
+
+                for (uint32_t i = 0; i < count; ++i) {
                     mix.channelData(0)[offset + i] +=
-                        static_cast<float>(left * gainL);
+                        effectScratch_.channelData(0)[i] *
+                        static_cast<float>(gainL);
                     mix.channelData(1)[offset + i] +=
-                        static_cast<float>(right * gainR);
+                        effectScratch_.channelData(1)[i] *
+                        static_cast<float>(gainR);
                 }
             }
         }

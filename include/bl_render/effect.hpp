@@ -38,13 +38,28 @@ public:
     static EffectRegistry& instance();
 
     void registerEffect(std::unique_ptr<IEffect> effect);
+
+    // Audio-only effects (e.g. LADSPA inserts) have no IEffect: they cannot
+    // process a video frame, so they are listed for the UI but resolved by the
+    // audio pipeline through its own registry. Registering the same id twice
+    // replaces the display name.
+    void registerAudioEffect(std::string id, std::string displayName);
+
     IEffect* find(std::string_view name) const noexcept;
+
+    // Display name for an audio-only effect, or an empty string when the id is
+    // not an audio effect.
+    std::string audioEffectDisplayName(std::string_view id) const;
+
+    // Every registered id, video and audio, sorted. This is what the
+    // Inspector's Add Effect menu iterates.
     std::vector<std::string> catalog() const;
     size_t count() const noexcept;
     void clear() noexcept;
 
 private:
     std::vector<std::unique_ptr<IEffect>> effects_;
+    std::vector<std::pair<std::string, std::string>> audioEffects_;
 };
 
 void registerBuiltinEffects();

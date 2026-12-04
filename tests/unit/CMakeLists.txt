@@ -99,6 +99,26 @@ if(BL_BUILD_FREE0R)
     add_dependencies(bl_core_tests frei0r_tint)
 endif()
 
+if(BL_BUILD_LADSPA)
+    # Minimal LADSPA fixture (stereo + mono gain), built as a dlopen-able
+    # module next to the test binary.
+    add_library(ladspa_test_gain MODULE ../fixtures/ladspa/ladspa_test_gain.c)
+    target_include_directories(ladspa_test_gain PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/ladspa
+    )
+    set_target_properties(ladspa_test_gain PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY $<TARGET_FILE_DIR:bl_core_tests>/ladspa
+        RUNTIME_OUTPUT_DIRECTORY $<TARGET_FILE_DIR:bl_core_tests>/ladspa
+        OUTPUT_NAME ladspa_test_gain
+        PREFIX ""
+    )
+    target_sources(bl_core_tests PRIVATE test_ladspa_host.cpp)
+    target_compile_definitions(bl_core_tests PRIVATE
+        BL_TEST_LADSPA_DIR="$<TARGET_FILE_DIR:bl_core_tests>/ladspa"
+    )
+    add_dependencies(bl_core_tests ladspa_test_gain)
+endif()
+
 if(BL_BUILD_OPENFX)
     # Minimal OpenFX filter fixture, built as a dlopen-able module next to the
     # test binary. Only needed when the opt-in adapter is enabled.

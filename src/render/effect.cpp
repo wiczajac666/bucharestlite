@@ -18,6 +18,17 @@ void EffectRegistry::registerEffect(std::unique_ptr<IEffect> effect) {
     effects_.push_back(std::move(effect));
 }
 
+void EffectRegistry::registerAudioEffect(std::string id,
+                                         std::string displayName) {
+    for (auto& entry : audioEffects_) {
+        if (entry.first == id) {
+            entry.second = std::move(displayName);
+            return;
+        }
+    }
+    audioEffects_.emplace_back(std::move(id), std::move(displayName));
+}
+
 IEffect* EffectRegistry::find(std::string_view name) const noexcept {
     for (const auto& e : effects_) {
         if (e->name() == name) return e.get();
@@ -25,19 +36,34 @@ IEffect* EffectRegistry::find(std::string_view name) const noexcept {
     return nullptr;
 }
 
+std::string EffectRegistry::audioEffectDisplayName(std::string_view id) const {
+    for (const auto& entry : audioEffects_) {
+        if (entry.first == id) return entry.second;
+    }
+    return {};
+}
+
 std::vector<std::string> EffectRegistry::catalog() const {
     std::vector<std::string> names;
-    names.reserve(effects_.size());
+    names.reserve(effects_.size() + audioEffects_.size());
     for (const auto& e : effects_) {
         names.emplace_back(e->name());
+    }
+    for (const auto& entry : audioEffects_) {
+        names.push_back(entry.first);
     }
     std::sort(names.begin(), names.end());
     return names;
 }
 
-size_t EffectRegistry::count() const noexcept { return effects_.size(); }
+size_t EffectRegistry::count() const noexcept {
+    return effects_.size() + audioEffects_.size();
+}
 
-void EffectRegistry::clear() noexcept { effects_.clear(); }
+void EffectRegistry::clear() noexcept {
+    effects_.clear();
+    audioEffects_.clear();
+}
 
 std::vector<EffectDisplay> clipEffectDisplays(
     const std::vector<EffectInstance>& effects) {
@@ -46,10 +72,16 @@ std::vector<EffectDisplay> clipEffectDisplays(
     const auto& reg = EffectRegistry::instance();
     for (const EffectInstance& fx : effects) {
         IEffect* effect = reg.find(fx.effectId);
-        // Unknown/unregistered ids still round-trip in the model; show the
-        // raw id rather than dropping the entry so the user can spot it.
-        const std::string name =
-            effect ? std::string(effect->displayName()) : fx.effectId;
+        // Audio-only effects have a display name but no IEffect. Unknown ids
+        // still round-trip in the model; show the raw id rather than dropping
+        // the entry so the user can spot it.
+        std::string name;
+        if (effect) {
+            name = std::string(effect->displayName());
+        } else {
+            name = reg.audioEffectDisplayName(fx.effectId);
+            if (name.empty()) name = fx.effectId;
+        }
         out.push_back(EffectDisplay{name, fx.enabled});
     }
     return out;

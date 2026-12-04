@@ -38,6 +38,18 @@
   (and `OFX_PLUGIN_PATH`), then the usual `openfx` directories; loads are
   idempotent. New fixture-backed `OpenFXAdapterTest.*` coverage (real CMake
   MODULE plugin: discovery, catalog, idempotency, pixel processing).
+- **LADSPA audio-effect host (opt-in).** `BL_BUILD_LADSPA` adds a real LADSPA
+  insert host (vendored LGPL `ladspa.h` in `third_party/ladspa/`) that loads
+  mono and stereo audio plugins from `BL_LADSPA_PATH`, `LADSPA_PATH` and the
+  standard `ladspa` directories, and registers them as `ladspa.<UniqueID>`
+  effects. Audio effects share the clip effect stack with video effects, so
+  they are added from the same Inspector **Add…** menu and their control ports
+  appear as sliders (`port_<index>` in the params JSON). `AudioEffectChain`
+  runs the enabled inserts in both preview playback and export mixdown, is
+  rebuilt only when the chain changes, and is reset on seek. Only mono/stereo
+  inserts are hosted; surround layouts and audio generators are skipped rather
+  than faked. New fixture-backed `LadspaHostTest.*` (7) and an export
+  `Mixdown.LadspaInsertScalesClipAudio` test.
 - **Pitch compensation (V2.1.4).** Optional pitch-preserving speed changes for
   preview and export, **off by default** so v1 projects and exports are
   byte-identical. A streaming phase vocoder (`PitchCompensator` plus the

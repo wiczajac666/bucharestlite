@@ -221,8 +221,8 @@ tests, a green `ctest --preset linux-release`, doc updates and a commit.
 Plan and live task database: `PLAN_V2.0.md`, `docs/ORCHESTRATOR_STATE.md`.
 Current gate: **Gate V2.1 signed off** — the nested-sequence tabbed UI meets its
 acceptance criteria (`TimelineTabs.*`, tab persistence, `Ctrl+Tab`, breadcrumb).
-V2.1.2 frei0r loading, OpenFX filter hosting and V2.1.4 pitch compensation are
-wired and tested; LADSPA is deferred (audio-only, no audio-effect chain).
+V2.1.2 frei0r loading, OpenFX filter hosting, V2.1.3 LADSPA audio inserts and
+V2.1.4 pitch compensation are wired and tested.
 
 - [x] **v2 foundation batch** — landed the current working tree after a green
   release gate (`linux-release`: **1092/1092**, 5 GL skips). Contents:
@@ -318,6 +318,34 @@ wired and tested; LADSPA is deferred (audio-only, no audio-effect chain).
     MODULE library; `OpenFXAdapterTest.*` (3 tests, only with
     `BL_BUILD_OPENFX=ON`) covers discovery/catalog/ParamSpec, idempotency, and
     a real BGRA transform including integer and boolean parameters.
+
+- [x] **V2.1.3 — LADSPA audio-effect host (Done)** — the audio counterpart to
+  the video plugin adapters, now that the project has an audio-effect chain:
+  - **SDK.** `third_party/ladspa/ladspa.h` vendors the official LADSPA 1.1
+    header (LGPL-2.1-or-later, `third_party/ladspa/README.md`); no system
+    package is required. `BL_BUILD_LADSPA` defaults to **OFF** and the header
+    supplies inline no-ops, so default builds are unchanged.
+  - **Host.** `src/audio/ladspa_host.cpp` probes `ladspa_descriptor()` from
+    every `.so`, skips plugins without audio in/out, maps control input ports
+    to `ParamSpec` (`port_<index>`, bounds and defaults from the LADSPA hint
+    table) and registers ids as `ladspa.<UniqueID>`. Search order is
+    `BL_LADSPA_PATH`, `LADSPA_PATH`, `$HOME/.ladspa` and the standard `ladspa`
+    dirs; loads are idempotent and unusable libraries are closed again.
+  - **Processing.** `AudioEffectChain` runs the enabled `ladspa.*` entries of a
+    clip's effect stack, reusing the existing clip effect list (video effects
+    are ignored). Stereo plugins run once; mono plugins run once per host
+    channel. The chain is rebuilt only when the id list changes and reset on
+    seek. Preview playback and export mixdown both use it, before clip/track
+    gain and pan.
+  - **Scope, honestly bounded.** Mono and stereo inserts only; surround
+    layouts, plugins with more than two audio ports, and audio generators are
+    skipped rather than faked. Control outputs are connected but not shown.
+  - **Tests.** `tests/fixtures/ladspa/ladspa_test_gain.c` (stereo + mono gain
+    descriptors) is built as a CMake MODULE library; `LadspaHostTest.*` (7
+    tests, only with `BL_BUILD_LADSPA=ON`) covers discovery/catalog, bounds,
+    idempotency, stereo/mono processing, bypass and reset safety, and
+    `Mixdown.LadspaInsertScalesClipAudio` proves the export path applies an
+    insert.
 
 - [x] **V2.1.4 — Audio pitch compensation (Done)** — optional, default-off
   pitch-preserving speed change in preview and export:

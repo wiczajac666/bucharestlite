@@ -319,6 +319,16 @@ JSON field when it has no numeric sliders).
   will not appear. As with frei0r, plugins are arbitrary shared libraries, so
   only point this at effects you trust. The default build has no OpenFX
   support.
+- **Third-party audio effects (LADSPA, opt-in).** Build with
+  `BL_BUILD_LADSPA=ON` to add LADSPA audio inserts. Mono and stereo plugins
+  found at startup appear in the same **Add…** menu as `ladspa.<id>` and expose
+  their control ports as sliders; they process the selected clip's audio in
+  both preview and export. Set `BL_LADSPA_PATH` (colon-separated) to load from
+  a custom location; otherwise `LADSPA_PATH` and the standard `ladspa`
+  directories are searched. Only mono/stereo inserts are supported — surround
+  plugins and audio generators are ignored. Plugins are shared libraries, so
+  only point this at effects you trust. The default build has no LADSPA
+  support.
 
 ## Masks (roto)
 

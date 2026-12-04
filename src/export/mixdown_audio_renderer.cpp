@@ -2,6 +2,7 @@
 
 #include <bl_export/audio_pcm_source.hpp>
 
+#include <bl_audio/audio_effect_chain.hpp>
 #include <bl_audio/pitch_stretcher.hpp>
 #include <bl_audio/types.hpp>
 #include <bl_core/logger.hpp>
@@ -40,6 +41,12 @@ struct ActiveClip {
     // this clip is not reversed and not at speed 1.
     std::unique_ptr<PitchStretcher> stretcher;
     double feedSrc{0.0};  // next source sample position to feed
+
+    // Per-clip LADSPA insert chain and the segment buffer it processes. The
+    // chain is created lazily so clips without audio effects pay nothing.
+    std::unique_ptr<AudioEffectChain> fxChain;
+    std::vector<float> fx0;
+    std::vector<float> fx1;
 };
 
 // Round a seconds value onto the target sample grid.
@@ -188,10 +195,6 @@ Result<void> TimelineMixdown::render(const Sequence& sequence,
     // Per-block temporary pulled source buffer (largest possible window).
     std::vector<float> pull0(opts.blockSamples, 0.0f);
     std::vector<float> pull1(opts.blockSamples, 0.0f);
-    // Per-block vocoder output (never more than one timeline block).
-    std::vector<float> stretch0(opts.blockSamples, 0.0f);
-    std::vector<float> stretch1(opts.blockSamples, 0.0f);
-
     const float masterGain = static_cast<float>(sequence.settings.masterGain);
     const auto [masterLeft, masterRight] =
         PanLaw::compute(sequence.settings.masterPan);
@@ -235,6 +238,60 @@ Result<void> TimelineMixdown::render(const Sequence& sequence,
             const uint64_t segStart = active.nextTimeline;
             const uint64_t segEnd = std::min(active.ts1, blockEnd);
             const uint64_t segLen = segEnd - segStart;
+
+            if (active.fx0.size() < segLen) {
+                active.fx0.resize(segLen);
+                active.fx1.resize(segLen);
+            }
+
+            // Runs the clip's enabled LADSPA inserts over the segment buffer.
+            // Video effects share the same list and are ignored here.
+            const auto runEffects = [&](bool stereo) {
+                bool hasAudioEffect = false;
+                for (const EffectInstance& fx : active.clip->effects) {
+                    if (fx.enabled && fx.effectId.rfind("ladspa.", 0) == 0) {
+                        hasAudioEffect = true;
+                        break;
+                    }
+                }
+                if (!hasAudioEffect) return;
+                if (!active.fxChain) {
+                    active.fxChain = std::make_unique<AudioEffectChain>(
+                        opts.sampleRate, outChannels);
+                }
+                active.fxChain->process(
+                    active.fx0.data(), stereo ? active.fx1.data() : nullptr,
+                    static_cast<uint32_t>(segLen), active.clip->effects);
+            };
+
+            // Applies clip/track gain, pan and volume keyframes, then sums the
+            // segment into the block bus.
+            const auto mixIntoBus = [&](bool stereo) {
+                const auto [clipLeft, clipRight] =
+                    stereo ? PanLaw::compute(active.clip->audio.pan)
+                           : std::pair<double, double>{1.0, 1.0};
+                const auto [trackLeft, trackRight] =
+                    stereo ? PanLaw::compute(active.track->pan())
+                           : std::pair<double, double>{1.0, 1.0};
+                const double g =
+                    active.clip->audio.gain * active.track->gain();
+                for (uint64_t i = 0; i < segLen; ++i) {
+                    const uint64_t outIdx = segStart + i - blockStart;
+                    const double volMod = volumeModAt(
+                        *active.clip, segStart + i - active.ts0,
+                        opts.sampleRate);
+                    const double gain = g * volMod;
+                    if (stereo) {
+                        planes[0][outIdx] += static_cast<float>(
+                            active.fx0[i] * gain * clipLeft * trackLeft);
+                        planes[1][outIdx] += static_cast<float>(
+                            active.fx1[i] * gain * clipRight * trackRight);
+                    } else {
+                        planes[0][outIdx] +=
+                            static_cast<float>(active.fx0[i] * gain);
+                    }
+                }
+            };
 
             // Lazily open the clip's source. Media that cannot be decoded (no
             // audio stream, unsupported codec, missing file) contributes
@@ -291,6 +348,7 @@ Result<void> TimelineMixdown::render(const Sequence& sequence,
                     }
                     active.lastSeek =
                         static_cast<int64_t>(std::llround(active.feedSrc));
+                    if (active.fxChain) active.fxChain->reset();
                 }
 
                 // Feed the vocoder in block-sized chunks. It may look past the
@@ -332,39 +390,12 @@ Result<void> TimelineMixdown::render(const Sequence& sequence,
                 }
                 active.feedSrc += static_cast<double>(needIn);
 
-                float* outPlanes[2] = {stretch0.data(), stretch1.data()};
+                const bool stereo = ch >= 2 && outChannels >= 2;
+                float* outPlanes[2] = {active.fx0.data(), active.fx1.data()};
                 active.stretcher->pullPlanar(outPlanes,
                                              static_cast<size_t>(segLen), ch);
-
-                const bool stereo = ch >= 2 && outChannels >= 2;
-                const auto [clipLeft, clipRight] =
-                    stereo ? PanLaw::compute(active.clip->audio.pan)
-                           : std::pair<double, double>{1.0, 1.0};
-                const auto [trackLeft, trackRight] =
-                    stereo ? PanLaw::compute(active.track->pan())
-                           : std::pair<double, double>{1.0, 1.0};
-                const double g =
-                    active.clip->audio.gain * active.track->gain();
-
-                for (uint64_t i = 0; i < segLen; ++i) {
-                    const float in0 = stretch0[i];
-                    const float in1 = stereo ? stretch1[i] : 0.0f;
-                    const uint64_t outIdx = segStart + i - blockStart;
-                    const double volMod = volumeModAt(
-                        *active.clip, segStart + i - active.ts0,
-                        opts.sampleRate);
-                    const double gain = g * volMod;
-
-                    if (stereo) {
-                        planes[0][outIdx] += static_cast<float>(
-                            in0 * gain * clipLeft * trackLeft);
-                        planes[1][outIdx] += static_cast<float>(
-                            in1 * gain * clipRight * trackRight);
-                    } else {
-                        planes[0][outIdx] +=
-                            static_cast<float>(in0 * gain);
-                    }
-                }
+                runEffects(stereo);
+                mixIntoBus(stereo);
 
                 active.nextSrc = active.feedSrc;
                 active.nextTimeline = segEnd;
@@ -408,6 +439,7 @@ Result<void> TimelineMixdown::render(const Sequence& sequence,
                     continue;
                 }
                 active.lastSeek = srcStartAbs;
+                if (active.fxChain) active.fxChain->reset();
             }
 
             const uint32_t got = active.src->pull(
@@ -422,13 +454,6 @@ Result<void> TimelineMixdown::render(const Sequence& sequence,
 
             const bool stereo =
                 active.srcChannels >= 2 && outChannels >= 2;
-            const auto [clipLeft, clipRight] =
-                stereo ? PanLaw::compute(active.clip->audio.pan)
-                       : std::pair<double, double>{1.0, 1.0};
-            const auto [trackLeft, trackRight] =
-                stereo ? PanLaw::compute(active.track->pan())
-                       : std::pair<double, double>{1.0, 1.0};
-            const double g = active.clip->audio.gain * active.track->gain();
 
             // First source sample a reversed window emits (the last sample of the
             // window, prior to the exclusive end).
@@ -446,31 +471,18 @@ Result<void> TimelineMixdown::render(const Sequence& sequence,
                                                  static_cast<double>(i) *
                                                      active.invSpeed));
                 const int64_t k = srcIdx - srcStartAbs;
-                const float in0 = (k >= 0 && k < static_cast<int64_t>(got))
-                                      ? pull0[k]
-                                      : 0.0f;
-                const float in1 =
-                    (stereo && k >= 0 && k < static_cast<int64_t>(got))
-                        ? pull1[k]
-                        : 0.0f;
-
-                const uint64_t outIdx = segStart + i - blockStart;
-                const double volMod = volumeModAt(
-                    *active.clip, segStart + i - active.ts0, opts.sampleRate);
-                const double gain = g * volMod;
-
+                active.fx0[i] = (k >= 0 && k < static_cast<int64_t>(got))
+                                    ? pull0[k]
+                                    : 0.0f;
                 if (stereo) {
-                    planes[0][outIdx] +=
-                        static_cast<float>(in0 * gain * clipLeft * trackLeft);
-                    planes[1][outIdx] +=
-                        static_cast<float>(in1 * gain * clipRight * trackRight);
-                } else {
-                    // Mono input feeds the left bus only (mirrors TrackStrip
-                    // and the metering path).
-                    planes[0][outIdx] +=
-                        static_cast<float>(in0 * gain);
+                    active.fx1[i] =
+                        (k >= 0 && k < static_cast<int64_t>(got)) ? pull1[k]
+                                                                  : 0.0f;
                 }
             }
+
+            runEffects(stereo);
+            mixIntoBus(stereo);
 
             active.nextSrc = active.reversed ? loFrac : hiFrac;
             active.nextTimeline = segEnd;
