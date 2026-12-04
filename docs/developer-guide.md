@@ -584,3 +584,84 @@ when `BL_BUILD_FREE0R=ON`; it calls
 `bl::loadFrei0rEffectsFromDirectory()` so the environment is not involved,
 asserts the id is in `catalog()`, instantiates through `EffectRegistry`, and
 processes a 16×16 BGRA frame with a non-identity parameter.
+
+## Third-party video effects (OpenFX)
+
+The OpenFX adapter (`src/plugins/openfx/openfx_adapter.cpp`) is an **opt-in**
+filter host. It is the same trust model as frei0r — plugins are arbitrary
+shared objects — so `BL_BUILD_OPENFX` defaults to **OFF** and the build target
+is a separate directory:
+
+```sh
+cmake -S . -B build/linux-release-openfx -DCMAKE_BUILD_TYPE=Release \
+      -DBL_BUILD_TESTS=ON -DBL_BUILD_EXPORT=ON -DBL_BUILD_OPENFX=ON
+cmake --build build/linux-release-openfx -j32
+```
+
+With the option OFF, `include/bl_plugins/openfx_adapter.hpp` supplies inline
+no-ops and no OFX code is compiled. Like the frei0r adapter it is Unix-only
+(`dlopen`/`dirent`); keep the option OFF on Windows until a `LoadLibrary` path
+exists.
+
+**SDK.** The official OpenFX headers are vendored under
+`third_party/openfx/` (BSD-3-Clause, see `third_party/openfx/LICENSE.md`).
+There is no system OFX SDK dependency, so the build works offline and on any
+Linux distribution with `dlopen`.
+
+**Scope.** The adapter implements the host side of the OFX image-effect API
+needed by simple filters:
+
+- suites: `OfxPropertySuiteV1`, `OfxImageEffectSuiteV1`, `OfxParameterSuiteV1`;
+- context: `kOfxImageEffectContextFilter` only (no generators, transitions,
+  general context, or multi-input effects);
+- pixel formats: 8-bit RGBA (BGRA frames are converted in and out);
+- render: CPU, single-threaded per plugin (plugins are serialised behind a
+  mutex; `kOfxImageEffectPluginRenderThreadSafety` is not honoured yet);
+- parameters: `double`, `integer`, `boolean` (and string values internally).
+  Choice/colour/2D/3D/custom parameters are skipped rather than faked.
+
+Effects that need GPU render, OpenGL, overlays, custom interact, or multiple
+source clips are outside this scope; they will load only if they also declare
+the filter context and 8-bit RGBA.
+
+**Startup and discovery.** `src/ui/app/main.cpp` calls
+`bl::loadOpenFXEffects()` before `MainWindow`. Directories:
+
+1. `BL_OPENFX_PATH` — colon-separated (plus `OFX_PLUGIN_PATH` for compatibility).
+2. `$HOME/.local/share/bucharest-lite/openfx` and `$HOME/.openfx`.
+3. `/usr/local/lib/openfx`, `/usr/lib/openfx`, `/usr/lib64/openfx`.
+
+`.ofx.bundle` directories, plain directories (up to four levels deep), and bare
+`.ofx`/`.so` binaries are all accepted. `bl::loadOpenFXEffectsFromDirectory()`
+loads from an explicit directory for tests and tooling. Loading is idempotent;
+an already-registered effect id is skipped, and a library with no usable
+plugin is `dlclose`d.
+
+**Registration and parameters.** Each plugin registers as
+`openfx.<sanitised plugin identifier>` in `EffectRegistry`, so it lands in the
+Inspector's Add Effect menu through `catalog()`. `paramSpecs()` exposes the
+plugin's double/integer/boolean parameters with their label, min/max (falling
+back to display min/max) and default from the OFX property set.
+
+**Rendering.** `apply()` converts the caller's BGRA frame with row padding into
+a packed RGBA copy, creates an OFX instance, applies `params` by name via
+`paramGetHandle`/`paramSetValue`, renders through `kOfxImageEffectActionRender`
+with the standard time/clip-preference properties, then converts the output
+back to BGRA. A plugin that fails to load, describe, create an instance, or
+render is skipped or leaves the frame untouched — the pipeline never aborts on
+a bad plugin.
+
+Two deliberate limitations follow from `IEffect::apply` not carrying a time
+base: plugins are rendered at time 0 with a constant 24 fps frame rate, and an
+instance is created for each frame (so per-instance state does not survive
+between frames). Keyframed/time-varying OFX parameters therefore evaluate at
+their time-0 value; they are not faked or silently approximated.
+
+**Tests.** `tests/fixtures/openfx/ofx_test_gain.cpp` is a real OFX filter
+(one double `gain` parameter; 0.5 is identity, 1.0 doubles R/G/B) exporting
+`OfxGetNumberOfPlugins`/`OfxGetPlugin`, built as the MODULE library
+`ofx_test_gain` into `<build>/tests/unit/openfx/`.
+`tests/unit/test_openfx_adapter.cpp` (`OpenFXAdapterTest.*`) is compiled only
+when `BL_BUILD_OPENFX=ON`; it loads the fixture directory explicitly, checks
+the catalog id, confirms repeated loads are idempotent, and renders a 16×16
+BGRA frame with a non-identity parameter.

@@ -30,6 +30,18 @@ if(BL_BUILD_FREE0R)
     target_link_libraries(bl_render PUBLIC dl)
 endif()
 
+if(BL_BUILD_OPENFX)
+    target_sources(bl_render PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../plugins/openfx/openfx_adapter.cpp
+    )
+    target_compile_definitions(bl_render PUBLIC BL_BUILD_OPENFX=1)
+    set(OPENFX_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/openfx)
+    if(EXISTS ${OPENFX_INCLUDE_DIR}/ofxCore.h)
+        target_include_directories(bl_render PRIVATE ${OPENFX_INCLUDE_DIR})
+    endif()
+    target_link_libraries(bl_render PUBLIC dl)
+endif()
+
 add_library(bl::render ALIAS bl_render)
 
 target_include_directories(bl_render PUBLIC

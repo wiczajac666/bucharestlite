@@ -2,6 +2,7 @@
 
 #include <bl_core/logger.hpp>
 #include <bl_plugins/frei0r_adapter.hpp>
+#include <bl_plugins/openfx_adapter.hpp>
 
 #include <QApplication>
 
@@ -22,6 +23,15 @@ int main(int argc, char** argv) {
                                    std::to_string(frei0rCount) + " effect(s)");
     } else {
         BL_LOG_DEBUG("plugins", "frei0r: no effects registered");
+    }
+
+    bl::loadOpenFXEffects();
+    const size_t openfxCount = bl::openFXEffectCount();
+    if (openfxCount > 0) {
+        BL_LOG_INFO("plugins", "openfx: registered " +
+                                   std::to_string(openfxCount) + " effect(s)");
+    } else {
+        BL_LOG_DEBUG("plugins", "openfx: no effects registered");
     }
 
     bl::ui::MainWindow window;

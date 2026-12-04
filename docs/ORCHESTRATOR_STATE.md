@@ -5,9 +5,9 @@
 > automated tests, and keeps the task queue below current.
 >
 > **Last updated:** 2026-12-04
-> **Current sprint:** v2.0 foundations — V2.1.1, V2.1.2 (frei0r) and V2.1.4
-> (pitch compensation) are done. OpenFX/LADSPA is deferred to its own slice
-> (see Task Queue).
+> **Current sprint:** v2.0 foundations — V2.1.1, V2.1.2 (frei0r + OpenFX) and
+> V2.1.4 (pitch compensation) are done. LADSPA is deferred until an
+> audio-effect chain exists (see Task Queue).
 > **Gate discipline:** `ctest --preset linux-release` green before any merge.
 
 ---
@@ -18,9 +18,10 @@
 |---|---|
 | Configure | `cmake --preset linux-release` — OK |
 | Build | `cmake --build build/linux-release -j32` — OK, no warnings-as-errors hit |
-| Tests | **1127/1127 passed** (`-j1`), 5 GL tests skipped, 63.3 s |
-| frei0r build | `build/linux-release-frei0r` (`BL_BUILD_FREE0R=ON`) — **1130/1130 passed** (`ctest --test-dir ... -j1`), 5 GL skips; includes 3 `Frei0rAdapterTest.*` |
-| Tree | V2.1.2 frei0r wiring + teardown fix merged (see git log) |
+| Tests | **1127/1127 passed** (`-j1`, 2676 s / 44.6 min) |
+| frei0r build | `build/linux-release-frei0r` (`BL_BUILD_FREE0R=ON`) — **1130/1130 passed** (`ctest --test-dir ... -j1`); includes 3 `Frei0rAdapterTest.*` |
+| OpenFX build | `build/linux-release-openfx` (`BL_BUILD_OPENFX=ON`) — **1130/1130 passed** (`ctest --test-dir ... -j1`); includes 3 `OpenFXAdapterTest.*` |
+| Tree | V2.1.2 frei0r + OpenFX and teardown fix merged (see git log) |
 
 **Serial runs are authoritative.** The intermittent `MainWindow.*` /
 `TimelineTabs.*` "Subprocess aborted" failures were tracked to a real
@@ -42,7 +43,8 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
 |---|---|---|---|---|---|
 | V2.1.1 Nested-sequence tabbed UI | Frontend | P0 | **Done** | nested model (done) | `TimelineDock` owns `TimelineTabBar` + one `TimelinePanel`/`Timeline` per sub-sequence; double-click a nested clip opens a tab, `Ctrl+Tab`/`Ctrl+Shift+Tab` cycle tabs, the breadcrumb returns to the parent, and `timeline/openSequences`/`timeline/activeSequence` persist. 13 `TimelineTabs.*` offscreen tests. |
 | V2.1.2 frei0r adapter | Plugins | P0 | **Done** | — | `BL_BUILD_FREE0R` (default **OFF**) now loads at startup (`main.cpp`, before `MainWindow`), registers `frei0r.*` effects visible in the Inspector via `EffectRegistry::catalog()`, supports `BL_FREI0R_PATH` and `loadFrei0rEffectsFromDirectory()`, and is idempotent. Fixture-backed `Frei0rAdapterTest.*` (3) run only with the option ON. |
-| V2.1.2 OpenFX / LADSPA adapters | Plugins | P0 | **Deferred** | frei0r wiring | No `ladspa.h`/`ofxCore.h` on this box. LADSPA is **audio-only** and has no audio-effect chain to attach to. OpenFX needs a hand-rolled host ABI (property/param/image suites) + fixture; scheduled as its own slice after V2.1.4. Decision recorded rather than faking coverage. |
+| V2.1.2 OpenFX adapter | Plugins | P0 | **Done** | frei0r wiring | `BL_BUILD_OPENFX` (default **OFF**) hosts real OFX filter plugins: vendored BSD-3-Clause headers in `third_party/openfx/`, host-side property/image-effect/parameter suites, `.ofx.bundle`/directory/bare-binary discovery (`BL_OPENFX_PATH`, `OFX_PLUGIN_PATH`, standard `openfx` dirs), `openfx.*` registration in `EffectRegistry`, and BGRA↔RGBA render with double/integer/boolean params. Scope is CPU filters with 8-bit RGBA only — generators, transitions, GPU/OpenGL, overlays and multi-input effects are skipped, not faked. Fixture-backed `OpenFXAdapterTest.*` (3) run only with the option ON. |
+| V2.1.2 LADSPA adapter | Plugins | P3 | **Deferred** | audio-effect chain | LADSPA is an **audio-effect** API and the project has no audio-effect chain to attach to; an adapter would register effects nothing can render. Revisit when an audio-effect pipeline exists. |
 | V2.1.3 Multi-cam | Backend + Frontend | P1 | **Foundation** | — | `MultiCamClip` (angles, segments, `switchAngle`, `flatten`, JSON) only. No tests, no multi-stream probe, no sync, no viewer, no export. |
 | V2.1.4 Pitch compensation | Backend | P1 | **Done** | — | Streaming `PitchCompensator` + `PitchStretcher`, `ProjectSettings` toggle (default off, Fast/Quality tiers), preview + export wiring, Tools menu/undo, persistence, and 21 new tests. `BL_BUILD_RUBBERBAND` stays unwired (custom phase vocoder). |
 | V2.1.5 Online resources | Backend | P2 | **Not started** | — | Pexels/Pixabay/Freesound. |
@@ -60,8 +62,9 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
 
 ## Dependencies
 
-- V2.1.2 OpenFX/LADSPA depends on the frei0r load path proving out (startup
-  hook, registry, `ParamSpec` mapping — now done and fixture-tested).
+- V2.1.2 OpenFX depends on the frei0r load path proving out (startup hook,
+  registry, `ParamSpec` mapping — done and fixture-tested). LADSPA additionally
+  depends on an audio-effect chain (not present).
 - V2.2.1 stabilization depends on V2.2.2 motion tracking data.
 - V2.3.4 razor-split depends on the existing A/V link groups (`UI-18`).
 
@@ -149,19 +152,28 @@ Only one builder sub-agent may run at a time (per `ORCHESTRATOR.md`).
   QSettings persistence/stale-id handling. `linux-release` is 1106/1106 green.
 - **V2.1.2 frei0r** — **Done**: startup load, Inspector visibility, env/dir
   overrides, idempotent registration, and 3 fixture-backed adapter tests
-  (option ON only; ON build 1130/1130). OpenFX/LADSPA remain not started.
+  (option ON only; ON build 1130/1130). OpenFX has since landed as its own
+  opt-in slice; LADSPA stays deferred.
 - **V2.1.4 pitch compensation** — **Done**: streaming phase vocoder with exact
   block accounting, Fast/Quality tiers, default-off project setting persisted
   in `"settings"`, preview + export wiring, and Tools menu undo/sync. Pitch is
   preserved at 0.5x/2.0x within 2%; latency is 1.3 ms (Fast) / 5.3 ms
   (Quality) at 48 kHz. Reversed clips bypass compensation.
+- **V2.1.2 OpenFX** — **Done**: vendored official headers (`third_party/openfx`,
+  BSD-3-Clause), host-side property/image-effect/parameter suites, filter
+  discovery (bundles, dirs, bare binaries), idempotent `openfx.*` registration,
+  and BGRA↔RGBA render with double/integer/boolean parameters. 3 fixture-backed
+  `OpenFXAdapterTest.*` (option ON only) cover discovery/catalog, idempotency,
+  and pixel processing. Not hosted: generators/transitions, GPU/OpenGL,
+  overlays, multi-input effects.
+- **LADSPA** — **deferred**: audio-effect API with no audio-effect chain to
+  attach to; decided not to fake coverage.
 - **MainWindow teardown crash** — **fixed and regression-tested**.
-- Recommended next task: an explicit scope decision on OpenFX/LADSPA (headers
-  absent; LADSPA needs an audio-effect chain first).
+- Recommended next task: multi-cam (§V2.1.3) or the online-resource backend.
 
 ## Next Actions
 
-1. Decide OpenFX/LADSPA scope: vendor minimal headers for OpenFX, and defer
-   LADSPA until an audio-effect chain exists (it cannot use `EffectRegistry`).
-2. Add `~Frei0rPlugin` (deinit + dlclose) and cover it.
-3. Re-run `linux-tsan` on the v2 batch and record the result here.
+1. Run `linux-tsan` on the v2 batch and record the result here.
+2. Multi-cam: turn the `MultiCamClip` foundation into a usable workflow
+   (multi-stream probe, sync, viewer, export).
+3. Revisit LADSPA only after an audio-effect pipeline exists.

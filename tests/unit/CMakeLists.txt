@@ -99,6 +99,26 @@ if(BL_BUILD_FREE0R)
     add_dependencies(bl_core_tests frei0r_tint)
 endif()
 
+if(BL_BUILD_OPENFX)
+    # Minimal OpenFX filter fixture, built as a dlopen-able module next to the
+    # test binary. Only needed when the opt-in adapter is enabled.
+    add_library(ofx_test_gain MODULE ../fixtures/openfx/ofx_test_gain.cpp)
+    target_include_directories(ofx_test_gain PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/openfx
+    )
+    set_target_properties(ofx_test_gain PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY $<TARGET_FILE_DIR:bl_core_tests>/openfx
+        RUNTIME_OUTPUT_DIRECTORY $<TARGET_FILE_DIR:bl_core_tests>/openfx
+        OUTPUT_NAME ofx_test_gain
+        PREFIX ""
+    )
+    target_sources(bl_core_tests PRIVATE test_openfx_adapter.cpp)
+    target_compile_definitions(bl_core_tests PRIVATE
+        BL_TEST_OPENFX_DIR="$<TARGET_FILE_DIR:bl_core_tests>/openfx"
+    )
+    add_dependencies(bl_core_tests ofx_test_gain)
+endif()
+
 if(WIN32)
     target_compile_definitions(bl_core_tests PRIVATE
         BL_DYNLIB_SUFFIX=".dll")

@@ -308,6 +308,17 @@ JSON field when it has no numeric sliders).
   `frei0r-1` directories are searched. Plugins are shared libraries loaded into
   the app, so only point this at effects you trust. The default build has no
   frei0r support.
+- **Third-party OpenFX effects (opt-in).** Build with `BL_BUILD_OPENFX=ON` to
+  host OpenFX filters. Filter-context plugins found in `.ofx.bundle` bundles,
+  plain directories or as bare `.ofx`/`.so` files are listed in **Add…** as
+  `openfx.*` with their double/integer/boolean parameters exposed as sliders.
+  Set `BL_OPENFX_PATH` (colon-separated) to load from a custom location;
+  otherwise `OFX_PLUGIN_PATH` and the usual `openfx` directories are searched.
+  Only CPU filters using 8-bit RGBA are hosted — generators, transitions,
+  GPU/OpenGL effects, overlays and multi-input effects are not supported and
+  will not appear. As with frei0r, plugins are arbitrary shared libraries, so
+  only point this at effects you trust. The default build has no OpenFX
+  support.
 
 ## Masks (roto)
 

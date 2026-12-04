@@ -134,6 +134,13 @@ Architecture exists. The plugin loading pipeline (`PluginLoader` + `CodecRegistr
 - Unit tests: `Frei0rAdapterTest.*`, `ParamSpecMappingTest.*`
 - Docs: developer guide section on third-party plugins
 
+**Landed (2026-12-04):** frei0r (`BL_BUILD_FREE0R`) and OpenFX
+(`BL_BUILD_OPENFX`, vendored BSD-3-Clause headers, real filter host) are wired,
+opt-in, and fixture-tested. LADSPA is **not implemented**: it is an audio-effect
+API, and the project has no audio-effect chain for it to attach to; adding an
+adapter would register effects nothing can render. Deferred until an
+audio-effect pipeline exists.
+
 ### V2.1.3 — Multi-Cam Workflow
 **Priority:** P1 | **Effort:** High | **Risk:** Medium
 

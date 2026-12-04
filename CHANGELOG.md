@@ -25,6 +25,19 @@
   loads are idempotent and missing directories never block startup. New
   fixture-backed `Frei0rAdapterTest.*` coverage (real CMake MODULE plugin
   processing BGRA pixels). Loading arbitrary `.so` files remains opt-in.
+- **OpenFX filter host (opt-in).** `BL_BUILD_OPENFX` adds a real OpenFX
+  image-effect host (vendored BSD-3-Clause headers in `third_party/openfx/`)
+  that loads filter-context plugins from `.ofx.bundle` directories, plain
+  directories and bare `.ofx`/`.so` binaries, and registers them as
+  `openfx.*` effects in the Inspector. The host implements the property,
+  image-effect and parameter suites, converts BGRA frames to packed RGBA and
+  back, and applies double/integer/boolean parameters by name. Scope is
+  deliberately limited to CPU filters with 8-bit RGBA; generators,
+  transitions, GPU/OpenGL render, overlays and multi-input effects are not
+  hosted and are skipped rather than faked. Discovery uses `BL_OPENFX_PATH`
+  (and `OFX_PLUGIN_PATH`), then the usual `openfx` directories; loads are
+  idempotent. New fixture-backed `OpenFXAdapterTest.*` coverage (real CMake
+  MODULE plugin: discovery, catalog, idempotency, pixel processing).
 - **Pitch compensation (V2.1.4).** Optional pitch-preserving speed changes for
   preview and export, **off by default** so v1 projects and exports are
   byte-identical. A streaming phase vocoder (`PitchCompensator` plus the

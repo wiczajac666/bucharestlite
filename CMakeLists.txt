@@ -17,6 +17,7 @@ option(BL_BUILD_PLUGINS "Build dlopen-loadable codec plugins" ON)
 option(BL_BUILD_EXPORT "Build export pipeline (bl_export)" OFF)
 option(BL_BUILD_UI "Build Qt6 GUI (bl_ui)" ON)
 option(BL_BUILD_FREE0R "Build frei0r plugin adapter" OFF)
+option(BL_BUILD_OPENFX "Build openfx plugin adapter" OFF)
 option(BL_BUILD_OCIO "Build OpenColorIO color management support" OFF)
 option(BL_BUILD_RUBBERBAND "Build Rubberband pitch compensation support" OFF)
 

@@ -221,8 +221,8 @@ tests, a green `ctest --preset linux-release`, doc updates and a commit.
 Plan and live task database: `PLAN_V2.0.md`, `docs/ORCHESTRATOR_STATE.md`.
 Current gate: **Gate V2.1 signed off** — the nested-sequence tabbed UI meets its
 acceptance criteria (`TimelineTabs.*`, tab persistence, `Ctrl+Tab`, breadcrumb).
-V2.1.2 frei0r loading and V2.1.4 pitch compensation are wired and tested;
-next is OpenFX/LADSPA.
+V2.1.2 frei0r loading, OpenFX filter hosting and V2.1.4 pitch compensation are
+wired and tested; LADSPA is deferred (audio-only, no audio-effect chain).
 
 - [x] **v2 foundation batch** — landed the current working tree after a green
   release gate (`linux-release`: **1092/1092**, 5 GL skips). Contents:
@@ -286,6 +286,38 @@ next is OpenFX/LADSPA.
     plugin; `Frei0rAdapterTest.*` (3 tests, only with `BL_BUILD_FREE0R=ON`)
     covers discovery/catalog/ParamSpec, idempotency, and a real BGRA frame
     transform. Gates: OFF **1106/1106**, ON **1109/1109** (5 GL skips each).
+
+- [x] **V2.1.2 — OpenFX filter host (Done)** — the second opt-in plugin format,
+  implemented against the official SDK rather than a hand-rolled ABI:
+  - **SDK.** `third_party/openfx/` vendors the upstream headers
+    (BSD-3-Clause, `third_party/openfx/LICENSE.md`); no system OFX package is
+    required. `BL_BUILD_OPENFX` defaults to **OFF**, and the header supplies
+    inline no-ops so default builds are unchanged.
+  - **Host.** `src/plugins/openfx/openfx_adapter.cpp` implements the host side
+    of `OfxPropertySuiteV1`, `OfxImageEffectSuiteV1` and
+    `OfxParameterSuiteV1` (property bags with int/double/string/pointer
+    dimensions, clip and image handles, instance/descriptor parameter sets,
+    image memory, `fetchSuite`).
+  - **Discovery.** `.ofx.bundle` directories, plain directories (4 levels) and
+    bare `.ofx`/`.so` binaries; `BL_OPENFX_PATH` then `OFX_PLUGIN_PATH`, then
+    `$HOME/.local/share/bucharest-lite/openfx`, `$HOME/.openfx` and the
+    standard `openfx` lib dirs. Effects register as
+    `openfx.<sanitised plugin identifier>`, loads are idempotent, and a
+    library with no usable plugin is closed again.
+  - **Render.** BGRA (padded rows) → packed RGBA → `Render` action → BGRA, with
+    the standard time/window/scale/project/frame properties. Double, integer
+    and boolean parameters map to `ParamSpec` (label, min/max, default) and
+    are set by name before rendering.
+  - **Scope, honestly bounded.** Filter context with 8-bit RGBA only.
+    Generators, transitions, multi-input effects, GPU/OpenGL render, overlays
+    and custom interact are not hosted; plugins needing them are skipped.
+    Time is fixed at 0 with a 24 fps frame rate, and an instance is created
+    per frame (documented in the developer guide).
+  - **Tests.** `tests/fixtures/openfx/ofx_test_gain.cpp` is a real OFX plugin
+    (double `gain`, integer `offset`, boolean `enabled`) built as a CMake
+    MODULE library; `OpenFXAdapterTest.*` (3 tests, only with
+    `BL_BUILD_OPENFX=ON`) covers discovery/catalog/ParamSpec, idempotency, and
+    a real BGRA transform including integer and boolean parameters.
 
 - [x] **V2.1.4 — Audio pitch compensation (Done)** — optional, default-off
   pitch-preserving speed change in preview and export:
