@@ -170,6 +170,52 @@ bool collectAll(const TimelineMixdownOptions& opts, const MixFixture& fx,
         }).ok();
 }
 
+bool collectChannel(const TimelineMixdownOptions& opts, const MixFixture& fx,
+                    uint32_t channel, std::vector<float>& out) {
+    TimelineMixdownOptions effective = opts;
+    effective.host = &fx.host;
+    const auto resolver =
+        [&](const std::string& id) -> bl::Result<std::string> {
+        return fx.resolve(id);
+    };
+    return TimelineMixdown::render(
+        fx.seq, effective, fx.registry, resolver,
+        [&](const float* const* planes, uint32_t samples) {
+            out.insert(out.end(), planes[channel], planes[channel] + samples);
+            return true;
+        }).ok();
+}
+
+// Positive zero-crossing frequency estimate over the middle 60% of a signal,
+// skipping the phase vocoder's start-up and drain transients.
+double estimateFrequency(const std::vector<float>& x, double rate = 48000.0) {
+    if (x.size() < 8) return 0.0;
+    const size_t a = x.size() / 5;
+    const size_t b = (x.size() * 4) / 5;
+    double first = -1.0;
+    double last = -1.0;
+    size_t crossings = 0;
+    for (size_t i = a + 1; i < b; ++i) {
+        if (x[i - 1] <= 0.0f && x[i] > 0.0f) {
+            const double denom =
+                static_cast<double>(x[i]) - static_cast<double>(x[i - 1]);
+            const double pos = denom != 0.0
+                                   ? static_cast<double>(i - 1) +
+                                         (-static_cast<double>(x[i - 1])) /
+                                             denom
+                                   : static_cast<double>(i);
+            if (first < 0.0) {
+                first = pos;
+            } else {
+                last = pos;
+            }
+            ++crossings;
+        }
+    }
+    if (crossings < 3 || last <= first) return 0.0;
+    return static_cast<double>(crossings - 1) * rate / (last - first);
+}
+
 TEST(Mixdown, RendersClipAudioAtSequenceRate) {
     MixFixture fx;
     ASSERT_TRUE(fx.load());
@@ -239,6 +285,67 @@ TEST(Mixdown, ExtractWindowBoundsThePass) {
     Collected c;
     ASSERT_TRUE(collectAll(opts, fx, c));
     EXPECT_EQ(c.totalSamples, 24000u);
+}
+
+TEST(Mixdown, PitchCompensationPreservesPitchAtHalfSpeed) {
+    MixFixture fx;
+    ASSERT_TRUE(fx.load());
+    fx.addClip("av", "c1");
+    // 2 s source played at 0.5x -> 4 s timeline.
+    ASSERT_TRUE(fx.seq.audioTracks[0].setClipSpeed(
+        "c1", bl::SpeedRemap{1, 2, false}));
+
+    TimelineMixdownOptions opts;
+    opts.sampleRate = 48000;
+    opts.channels = 2;
+    opts.pitchCompensation = true;
+    opts.pitchCompensationQuality = bl::PitchQuality::Fast;
+
+    std::vector<float> left;
+    ASSERT_TRUE(collectChannel(opts, fx, 0, left));
+    EXPECT_GE(left.size(), 48000u * 3u)
+        << "half speed should stretch the timeline to ~4 s";
+    EXPECT_NEAR(estimateFrequency(left), 440.0, 440.0 * 0.02);
+}
+
+TEST(Mixdown, PitchCompensationPreservesPitchAtDoubleSpeed) {
+    MixFixture fx;
+    ASSERT_TRUE(fx.load());
+    fx.addClip("av", "c1");
+    // 2 s source played at 2x -> 1 s timeline.
+    ASSERT_TRUE(fx.seq.audioTracks[0].setClipSpeed(
+        "c1", bl::SpeedRemap{2, 1, false}));
+
+    TimelineMixdownOptions opts;
+    opts.sampleRate = 48000;
+    opts.channels = 2;
+    opts.pitchCompensation = true;
+    opts.pitchCompensationQuality = bl::PitchQuality::Fast;
+
+    std::vector<float> left;
+    ASSERT_TRUE(collectChannel(opts, fx, 0, left));
+    EXPECT_EQ(left.size(), 48000u)
+        << "double speed should shrink the timeline to ~1 s";
+    EXPECT_NEAR(estimateFrequency(left), 440.0, 440.0 * 0.02);
+}
+
+TEST(Mixdown, PitchCompensationOffKeepsV1HalfSpeedPath) {
+    MixFixture fx;
+    ASSERT_TRUE(fx.load());
+    fx.addClip("av", "c1");
+    ASSERT_TRUE(fx.seq.audioTracks[0].setClipSpeed(
+        "c1", bl::SpeedRemap{1, 2, false}));
+
+    TimelineMixdownOptions opts;
+    opts.sampleRate = 48000;
+    opts.channels = 2;
+    opts.pitchCompensation = false;
+
+    std::vector<float> left;
+    ASSERT_TRUE(collectChannel(opts, fx, 0, left));
+    EXPECT_EQ(left.size(), 48000u * 4u);
+    EXPECT_GT(rmsOf(left), 0.02)
+        << "the default (off) path must still render the clip";
 }
 
 namespace mixdown_detail {

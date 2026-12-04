@@ -25,9 +25,14 @@ void ExportWorker::run(const Request& request) {
         return;
     }
 
-    ExportRunner::Input input{plan, request.snapshot, request.mediaBin,
-                              request.nestedSequences, request.plugins,
-                              &cancelled_};
+    ExportRunner::Input input{plan,
+                              request.snapshot,
+                              request.mediaBin,
+                              request.nestedSequences,
+                              request.plugins,
+                              &cancelled_,
+                              request.pitchCompensation,
+                              request.pitchCompensationQuality};
 
     auto result = ExportRunner::run(
         std::move(input),

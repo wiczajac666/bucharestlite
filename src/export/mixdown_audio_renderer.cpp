@@ -2,6 +2,7 @@
 
 #include <bl_export/audio_pcm_source.hpp>
 
+#include <bl_audio/pitch_stretcher.hpp>
 #include <bl_audio/types.hpp>
 #include <bl_core/logger.hpp>
 #include <bl_plugins/codec_plugin.h>
@@ -34,6 +35,11 @@ struct ActiveClip {
     uint32_t srcChannels{1};             // decoded channel count (1 or 2)
     int64_t lastSeek{-1};                // last source sample sought to
     std::unique_ptr<PcmAudioSource> src;  // lazily opened
+
+    // Pitch-compensation state. Only populated when the feature is enabled and
+    // this clip is not reversed and not at speed 1.
+    std::unique_ptr<PitchStretcher> stretcher;
+    double feedSrc{0.0};  // next source sample position to feed
 };
 
 // Round a seconds value onto the target sample grid.
@@ -182,6 +188,9 @@ Result<void> TimelineMixdown::render(const Sequence& sequence,
     // Per-block temporary pulled source buffer (largest possible window).
     std::vector<float> pull0(opts.blockSamples, 0.0f);
     std::vector<float> pull1(opts.blockSamples, 0.0f);
+    // Per-block vocoder output (never more than one timeline block).
+    std::vector<float> stretch0(opts.blockSamples, 0.0f);
+    std::vector<float> stretch1(opts.blockSamples, 0.0f);
 
     const float masterGain = static_cast<float>(sequence.settings.masterGain);
     const auto [masterLeft, masterRight] =
@@ -227,6 +236,141 @@ Result<void> TimelineMixdown::render(const Sequence& sequence,
             const uint64_t segEnd = std::min(active.ts1, blockEnd);
             const uint64_t segLen = segEnd - segStart;
 
+            // Lazily open the clip's source. Media that cannot be decoded (no
+            // audio stream, unsupported codec, missing file) contributes
+            // silence, exactly as it does on the metering path.
+            auto ensureSource = [&]() -> bool {
+                if (active.src) return true;
+                auto path = mediaResolver(active.clip->source.mediaItemId);
+                if (!path.ok()) {
+                    BL_LOG_WARN("export", "mixdown: skipping clip '" +
+                                              active.clip->id + "': " +
+                                              path.message());
+                    active.nextTimeline = active.ts1;
+                    return false;
+                }
+                PcmAudioSource::OpenRequest req;
+                req.path = *path;
+                req.targetSampleRate = opts.sampleRate;
+                req.host = opts.host;
+                auto src = PcmAudioSource::open(req, registry);
+                if (!src.ok()) {
+                    BL_LOG_WARN("export", "mixdown: skipping clip '" +
+                                              active.clip->id + "': " +
+                                              src.message());
+                    active.nextTimeline = active.ts1;
+                    return false;
+                }
+                active.src = std::make_unique<PcmAudioSource>(
+                    std::move(src.value()));
+                active.srcChannels = active.src->channels();
+                active.lastSeek = -1;
+                return true;
+            };
+            if (!ensureSource()) continue;
+
+            const bool usePitch = opts.pitchCompensation &&
+                                  !active.reversed &&
+                                  std::abs(active.invSpeed - 1.0) > 1e-6;
+
+            if (usePitch) {
+                const int ch = active.srcChannels >= 2 ? 2 : 1;
+                if (!active.stretcher) {
+                    active.stretcher = std::make_unique<PitchStretcher>();
+                    active.stretcher->configure(
+                        active.invSpeed, opts.pitchCompensationQuality);
+                    active.feedSrc = active.nextSrc;
+                    auto seek = active.src->seekToSeconds(
+                        active.feedSrc / opts.sampleRate);
+                    if (!seek.ok()) {
+                        BL_LOG_WARN("export", "mixdown: skipping clip '" +
+                                                  active.clip->id + "': " +
+                                                  seek.message());
+                        active.nextTimeline = active.ts1;
+                        continue;
+                    }
+                    active.lastSeek =
+                        static_cast<int64_t>(std::llround(active.feedSrc));
+                }
+
+                // Feed the vocoder in block-sized chunks. It may look past the
+                // timeline segment (that is its latency), but never past the
+                // clip's trim, where silence flushes the tail.
+                const size_t needIn = active.stretcher->inputFramesNeeded(
+                    static_cast<size_t>(segLen));
+                const int64_t feedStart =
+                    static_cast<int64_t>(std::llround(active.feedSrc));
+                const int64_t remaining =
+                    std::max<int64_t>(0, active.srcOut - feedStart);
+                const size_t actualIn =
+                    std::min<size_t>(needIn, static_cast<size_t>(remaining));
+
+                size_t left = actualIn;
+                while (left > 0) {
+                    const uint32_t chunk = static_cast<uint32_t>(
+                        std::min<size_t>(left, opts.blockSamples));
+                    const uint32_t got = active.src->pull(
+                        pull0.data(), ch >= 2 ? pull1.data() : nullptr,
+                        chunk);
+                    if (got > 0) {
+                        const float* inPlanes[2] = {pull0.data(),
+                                                    pull1.data()};
+                        active.stretcher->pushPlanar(inPlanes, got, ch);
+                    }
+                    if (got < chunk) {
+                        active.stretcher->pushSilence(chunk - got, ch);
+                        if (left > chunk) {
+                            active.stretcher->pushSilence(left - chunk, ch);
+                        }
+                        left = 0;
+                    } else {
+                        left -= chunk;
+                    }
+                }
+                if (needIn > actualIn) {
+                    active.stretcher->pushSilence(needIn - actualIn, ch);
+                }
+                active.feedSrc += static_cast<double>(needIn);
+
+                float* outPlanes[2] = {stretch0.data(), stretch1.data()};
+                active.stretcher->pullPlanar(outPlanes,
+                                             static_cast<size_t>(segLen), ch);
+
+                const bool stereo = ch >= 2 && outChannels >= 2;
+                const auto [clipLeft, clipRight] =
+                    stereo ? PanLaw::compute(active.clip->audio.pan)
+                           : std::pair<double, double>{1.0, 1.0};
+                const auto [trackLeft, trackRight] =
+                    stereo ? PanLaw::compute(active.track->pan())
+                           : std::pair<double, double>{1.0, 1.0};
+                const double g =
+                    active.clip->audio.gain * active.track->gain();
+
+                for (uint64_t i = 0; i < segLen; ++i) {
+                    const float in0 = stretch0[i];
+                    const float in1 = stereo ? stretch1[i] : 0.0f;
+                    const uint64_t outIdx = segStart + i - blockStart;
+                    const double volMod = volumeModAt(
+                        *active.clip, segStart + i - active.ts0,
+                        opts.sampleRate);
+                    const double gain = g * volMod;
+
+                    if (stereo) {
+                        planes[0][outIdx] += static_cast<float>(
+                            in0 * gain * clipLeft * trackLeft);
+                        planes[1][outIdx] += static_cast<float>(
+                            in1 * gain * clipRight * trackRight);
+                    } else {
+                        planes[0][outIdx] +=
+                            static_cast<float>(in0 * gain);
+                    }
+                }
+
+                active.nextSrc = active.feedSrc;
+                active.nextTimeline = segEnd;
+                continue;
+            }
+
             // Source window for this segment, always expressed as an ascending
             // [lo, hi) pull range even when the clip plays in reverse.
             const double loFrac = active.reversed
@@ -251,36 +395,6 @@ Result<void> TimelineMixdown::render(const Sequence& sequence,
                 // the clip rather than fail the whole export.
                 active.nextTimeline = active.ts1;
                 continue;
-            }
-
-            // Lazily open the clip's source and position it. Media that cannot
-            // be decoded (no audio stream, unsupported codec, missing file)
-            // contributes silence, exactly as it does on the metering path.
-            if (!active.src) {
-                auto path = mediaResolver(active.clip->source.mediaItemId);
-                if (!path.ok()) {
-                    BL_LOG_WARN("export", "mixdown: skipping clip '" +
-                                              active.clip->id + "': " +
-                                              path.message());
-                    active.nextTimeline = active.ts1;
-                    continue;
-                }
-                PcmAudioSource::OpenRequest req;
-                req.path = *path;
-                req.targetSampleRate = opts.sampleRate;
-                req.host = opts.host;
-                auto src = PcmAudioSource::open(req, registry);
-                if (!src.ok()) {
-                    BL_LOG_WARN("export", "mixdown: skipping clip '" +
-                                              active.clip->id + "': " +
-                                              src.message());
-                    active.nextTimeline = active.ts1;
-                    continue;
-                }
-                active.src = std::make_unique<PcmAudioSource>(
-                    std::move(src.value()));
-                active.srcChannels = active.src->channels();
-                active.lastSeek = -1;
             }
 
             if (active.lastSeek != srcStartAbs) {

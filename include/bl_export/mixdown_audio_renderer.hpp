@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bl_core/codec_registry.hpp>
+#include <bl_core/pitch_quality.hpp>
 #include <bl_core/result.hpp>
 #include <bl_timeline/sequence.hpp>
 
@@ -24,6 +25,12 @@ struct TimelineMixdownOptions {
     uint64_t maxSamples{0};
     const BlHostApi* host{nullptr};
     std::atomic<bool>* abort{nullptr};
+
+    // Optional pitch-preserving speed compensation. Off by default so exports
+    // of v1 projects are unchanged. Reversed clips bypass it (a streaming
+    // vocoder cannot read a source window backwards); see the docs.
+    bool pitchCompensation{false};
+    PitchQuality pitchCompensationQuality{PitchQuality::Fast};
 };
 
 // Qt-free offline mixdown renderer. Turns the audio portion of a timeline into

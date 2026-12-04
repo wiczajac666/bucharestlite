@@ -136,6 +136,77 @@ TEST(ProjectRepositoryTest, SavedDocumentIsReadableJson) {
     EXPECT_TRUE(doc.contains("extensions"));
 }
 
+TEST(ProjectRepositoryTest, PitchCompensationSettingsRoundTrip) {
+    TempDir dir;
+    ProjectRepository repo;
+    const std::string file = dir.child("pitch.blproj");
+
+    ProjectData data = sampleProject();
+    data.settings.pitchCompensation = true;
+    data.settings.pitchCompensationQuality = bl::PitchQuality::Quality;
+
+    ASSERT_TRUE(repo.save(data, file).ok());
+
+    std::ifstream in(file);
+    const nlohmann::json doc = nlohmann::json::parse(in);
+    EXPECT_EQ(doc["settings"]["pitchCompensation"], true);
+    EXPECT_EQ(doc["settings"]["pitchCompensationQuality"], "quality");
+
+    auto loaded = repo.load(file);
+    ASSERT_TRUE(loaded.ok()) << loaded.message();
+    const ProjectSettings& restored = (*loaded).project.settings;
+    EXPECT_TRUE(restored.pitchCompensation);
+    EXPECT_EQ(restored.pitchCompensationQuality, bl::PitchQuality::Quality);
+    EXPECT_EQ(restored, data.settings);
+}
+
+TEST(ProjectRepositoryTest, DefaultSettingsWritePitchCompensationOff) {
+    TempDir dir;
+    ProjectRepository repo;
+    const std::string file = dir.child("pitch_default.blproj");
+
+    const nlohmann::json doc = repo.toJson(sampleProject(), file);
+    ASSERT_TRUE(doc["settings"].contains("pitchCompensation"));
+    EXPECT_EQ(doc["settings"]["pitchCompensation"], false);
+    EXPECT_EQ(doc["settings"]["pitchCompensationQuality"], "fast");
+}
+
+TEST(ProjectRepositoryTest, LegacySettingsDefaultPitchCompensationOff) {
+    TempDir dir;
+    const std::string file = dir.child("legacy_pitch.blproj");
+    {
+        std::ofstream out(file);
+        out << R"({"schemaVersion":1,"settings":{"name":"Old","author":"A",)"
+               R"("created":""},"mediaBin":[],"extensions":{}})";
+    }
+
+    ProjectRepository repo;
+    auto loaded = repo.load(file);
+    ASSERT_TRUE(loaded.ok()) << loaded.message();
+    EXPECT_FALSE((*loaded).project.settings.pitchCompensation);
+    EXPECT_EQ((*loaded).project.settings.pitchCompensationQuality,
+              bl::PitchQuality::Fast);
+}
+
+TEST(ProjectRepositoryTest, UnknownPitchQualityFallsBackToFast) {
+    TempDir dir;
+    const std::string file = dir.child("unknown_pitch.blproj");
+    {
+        std::ofstream out(file);
+        out << R"({"schemaVersion":1,"settings":{"name":"Old","author":"A",)"
+               R"("created":"","pitchCompensation":true,)"
+               R"("pitchCompensationQuality":"ultra"},)"
+               R"("mediaBin":[],"extensions":{}})";
+    }
+
+    ProjectRepository repo;
+    auto loaded = repo.load(file);
+    ASSERT_TRUE(loaded.ok()) << loaded.message();
+    EXPECT_TRUE((*loaded).project.settings.pitchCompensation);
+    EXPECT_EQ((*loaded).project.settings.pitchCompensationQuality,
+              bl::PitchQuality::Fast);
+}
+
 TEST(ProjectRepositoryTest, FoldersAndFolderIdsRoundTrip) {
     TempDir dir;
     ProjectRepository repo;

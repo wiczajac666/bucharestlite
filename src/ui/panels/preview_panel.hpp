@@ -4,6 +4,7 @@
 
 #include <bl_audio/audio_engine.hpp>
 #include <bl_audio/audio_meter_analysis.hpp>
+#include <bl_audio/pitch_stretcher.hpp>
 #include <bl_audio/playback_audio_source.hpp>
 #include <bl_core/codec_registry.hpp>
 #include <bl_core/decoder_bridge.hpp>
@@ -161,6 +162,20 @@ private:
     std::unique_ptr<bl::AudioEngine> audioEngine_;
     std::unordered_map<std::string, std::unique_ptr<bl::PlaybackAudioSource>>
         audioReaders_;
+
+    // Per-clip vocoder state for the optional pitch-preserving speed path.
+    // Kept separate from audioReaders_ so the uncompensated path stays
+    // byte-identical and simply ignores this map.
+    struct ClipStretchState {
+        bl::PitchStretcher stretcher;
+        bool primed{false};
+    };
+    std::unordered_map<std::string, std::unique_ptr<ClipStretchState>>
+        audioStretchers_;
+    // Reused block scratch (sized to the current chunk, never per-sample).
+    bl::AudioBuffer stretchInput_;
+    bl::AudioBuffer stretchOutput_;
+
     double audioFeederCursor_{-1.0};
     std::atomic<bool> audioPlaying_{false};
     std::thread audioPlaybackThread_;

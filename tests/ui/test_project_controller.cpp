@@ -62,6 +62,42 @@ TEST(ProjectController, renameProjectIsUndoable) {
     EXPECT_TRUE(controller.dirty());
 }
 
+TEST(ProjectController, pitchCompensationIsUndoableAndNoOpSafe) {
+    ProjectController controller;
+    controller.newProject(QStringLiteral("Demo"));
+
+    EXPECT_FALSE(controller.project().settings.pitchCompensation);
+    EXPECT_EQ(controller.project().settings.pitchCompensationQuality,
+              bl::PitchQuality::Fast);
+    EXPECT_FALSE(controller.canUndo());
+
+    controller.setPitchCompensation(true);
+    EXPECT_TRUE(controller.project().settings.pitchCompensation);
+    EXPECT_TRUE(controller.canUndo());
+
+    controller.setPitchCompensationQuality(bl::PitchQuality::Quality);
+    EXPECT_EQ(controller.project().settings.pitchCompensationQuality,
+              bl::PitchQuality::Quality);
+
+    // Re-setting the current values must not create history entries.
+    const size_t index = controller.undoStack().index();
+    controller.setPitchCompensation(true);
+    controller.setPitchCompensationQuality(bl::PitchQuality::Quality);
+    EXPECT_EQ(controller.undoStack().index(), index);
+
+    controller.undoStack().undo();
+    EXPECT_EQ(controller.project().settings.pitchCompensationQuality,
+              bl::PitchQuality::Fast);
+    controller.undoStack().undo();
+    EXPECT_FALSE(controller.project().settings.pitchCompensation);
+
+    controller.undoStack().redo();
+    EXPECT_TRUE(controller.project().settings.pitchCompensation);
+    controller.undoStack().redo();
+    EXPECT_EQ(controller.project().settings.pitchCompensationQuality,
+              bl::PitchQuality::Quality);
+}
+
 TEST(ProjectController, mediaBinMutatorsAreUndoable) {
     ProjectController controller;
     controller.newProject(QStringLiteral("Demo"));

@@ -341,6 +341,52 @@ no GPU path (RND-1).
   (`roundHalfEven`), so compare stepped positions with `EXPECT_NEAR(..., 1e-6)`,
   not exact `Time` equality.
 
+## Audio pitch compensation (V2.1.4)
+
+Optional, default-off pitch-preserving speed changes live in `bl_audio` and are
+used by both the preview feeder and the export mixdown.
+
+- `PitchCompensator` (`include/bl_audio/pitch_compensator.hpp`) is a streaming
+  phase vocoder. `configure(speed, quality)` builds the FFT plan (64-point
+  `Fast`, 256-point `Quality`); `pushPlanar/pushInterleaved/pushSilence` accept
+  arbitrary block sizes, and `pullPlanar/pullInterleaved` always return exactly
+  the requested number of frames. `inputFramesForOutput()` is the exact
+  cumulative input needed for a given cumulative output:
+  `ceil((pulled + out) * speed) + latency`, where `latency` is one FFT frame.
+  `available()` reports decoded output frames; `reset()` clears the analysis
+  buffer, overlap-add tail and counters. Speed 1.0 is a byte-exact pass-through.
+- `PitchStretcher` (`include/bl_audio/pitch_stretcher.hpp`) is the block
+  adapter used by callers. It tracks logical pushed/pulled frames (including
+  padding) so the latency priming silence can never drift block accounting,
+  exposes `inputFramesNeeded(out)`, and pads short pulls with silence.
+- Algorithm details: analysis/synthesis hops are anchored at FFT/4 for speed
+  > 1 and speed < 1 respectively and rounded to integers per frame; phase
+  advance uses the actual integer hops, overlap-add is normalized by the sum of
+  squared Hann windows, and the real output is produced by Hermitian mirroring.
+  No new dependency; `BL_BUILD_RUBBERBAND` stays unwired.
+- **Preview** (`src/ui/panels/preview_panel.cpp`): when
+  `settings.pitchCompensation` is on and `|speed - 1| > 1e-6`, the feeder uses
+  a per-clip `ClipStretchState` (`audioStretchers_`, keyed by clip id) plus two
+  reused `AudioBuffer` scratch planes. It resets on seek/flush/reader reset.
+  With the setting off, or for reversed clips, the original v1 path runs
+  unchanged.
+- **Export** (`src/export/mixdown_audio_renderer.cpp`): `TimelineMixdownOptions`
+  carries `pitchCompensation` / `pitchCompensationQuality`; each `ActiveClip`
+  owns a `PitchStretcher`. Input is fed in `blockSamples` chunks clamped to
+  `srcOut` and padded with silence past the trim. The settings flow
+  `ExportRunner::Input` → `ExportWorker::Request`; batch export reads them via
+  `BatchExportDialog::AppContext::settingsOf`.
+- **Persistence/UI**: `ProjectSettings::pitchCompensation{false}` and
+  `pitchCompensationQuality{Fast}` serialize in the existing `"settings"`
+  object as `"pitchCompensation"` and `"pitchCompensationQuality":
+  "fast"|"quality"`; unknown quality strings fall back to Fast. **Tools → Pitch
+  Compensation** and the exclusive quality submenu mutate the setting through
+  `ProjectController` `FunctionCommand`s (one undo step, no-op when unchanged)
+  and stay in sync via `projectChanged`/`undoChanged`.
+- **Known limitation**: reversed clips bypass compensation and keep the v1
+  reverse/speed path. Pitch preservation with reverse would require
+  reverse-then-stretch at the source boundary; deferred.
+
 ## Media Bin panel (UI-4)
 
 The Media Bin dock lists the imported media of the open project. `ProjectData`

@@ -463,6 +463,15 @@ main window.
   48 kHz, mono and >2-channel sources are mapped to stereo, and clip/track gain,
   pan, mute/solo, speed and reverse playback are applied by the feeder. Seeking
   flushes queued audio so playback does not lag the playhead.
+- **Pitch compensation (optional).** By default, speeding a clip up or down
+  also shifts its pitch, exactly like v1. Turn on **Tools → Pitch
+  Compensation** to preserve pitch instead: a 440 Hz tone stays at 440 Hz at
+  0.5x or 2.0x, in both preview and export. The nested **Pitch Compensation
+  Quality** submenu chooses **Fast** (64-point FFT, ~1.3 ms latency, default)
+  or **Quality** (256-point FFT, ~5.3 ms, fewer artifacts). The toggle is one
+  undo step and is saved with the project; older projects open with it off, so
+  existing exports do not change unless you enable it. Reversed clips
+  currently ignore the setting and use the normal reverse/speed path.
 - **Loop playback.** Toggle **Playback → Loop Playback** (`Ctrl+Shift+Space`,
   also in the Edit/Timeline menus and toolbar) to loop playback over the
   current timeline zone. When no zone is set, playback loops over the full

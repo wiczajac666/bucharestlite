@@ -35,6 +35,9 @@ public:
         std::function<std::vector<bl::MediaBinItem>()> mediaBinOf;
         std::function<bl::MediaDecodeSource::Spec()> pluginSpecOf;
         std::function<std::vector<bl::NestedSequence>()> nestedSequencesOf;
+        // Project-level audio settings (pitch compensation). Optional; when
+        // unset the v1 defaults (off/Fast) are used.
+        std::function<bl::ProjectSettings()> settingsOf;
         std::function<bool()> exportBusy; // true while a single export runs
         QString queuePath;
     };

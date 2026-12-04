@@ -53,11 +53,24 @@ std::string resolveMediaPath(const std::string& stored,
     return (projectDir / stored).generic_string();
 }
 
+const char* pitchQualityToString(PitchQuality q) {
+    return q == PitchQuality::Quality ? "quality" : "fast";
+}
+
+PitchQuality pitchQualityFromString(const std::string& value) {
+    return value == "quality" ? PitchQuality::Quality : PitchQuality::Fast;
+}
+
 json settingsToJson(const ProjectSettings& s) {
     json j;
     j["name"] = s.name;
     j["author"] = s.author;
     j["created"] = s.createdIso8601;
+    // Written unconditionally so the keys are stable for downstream consumers;
+    // old documents without them load as "off / fast" in parseDocument().
+    j["pitchCompensation"] = s.pitchCompensation;
+    j["pitchCompensationQuality"] = pitchQualityToString(
+        s.pitchCompensationQuality);
     return j;
 }
 
@@ -105,6 +118,12 @@ ProjectData parseDocument(const json& doc, const fs::path& projectDir,
     data.settings.name = settings.value("name", std::string());
     data.settings.author = settings.value("author", std::string());
     data.settings.createdIso8601 = settings.value("created", std::string());
+    // Legacy projects have no pitch-compensation keys: default to v1 playback
+    // (feature off, Fast tier selected for when it is enabled).
+    data.settings.pitchCompensation =
+        settings.value("pitchCompensation", false);
+    data.settings.pitchCompensationQuality = pitchQualityFromString(
+        settings.value("pitchCompensationQuality", std::string("fast")));
 
     if (doc.contains("mediaBin") && doc["mediaBin"].is_array()) {
         for (const auto& entry : doc["mediaBin"]) {

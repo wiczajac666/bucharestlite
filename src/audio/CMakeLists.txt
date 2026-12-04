@@ -9,6 +9,7 @@ add_library(bl_audio STATIC
     audio_meter_analysis.cpp
     audio_meter_engine.cpp
     pitch_compensator.cpp
+    pitch_stretcher.cpp
 )
 
 add_library(bl::audio ALIAS bl_audio)

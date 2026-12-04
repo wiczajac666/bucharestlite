@@ -25,8 +25,19 @@
   loads are idempotent and missing directories never block startup. New
   fixture-backed `Frei0rAdapterTest.*` coverage (real CMake MODULE plugin
   processing BGRA pixels). Loading arbitrary `.so` files remains opt-in.
-- **Pitch compensation.** New `PitchCompensator` (phase-vocoder skeleton with
-  fast/quality tiers) — foundation only, not yet wired into playback.
+- **Pitch compensation (V2.1.4).** Optional pitch-preserving speed changes for
+  preview and export, **off by default** so v1 projects and exports are
+  byte-identical. A streaming phase vocoder (`PitchCompensator` plus the
+  block adapter `PitchStretcher` in `bl_audio`) keeps a 440 Hz tone at 440 Hz
+  (±2%) at 0.5x and 2.0x while adding one FFT frame of latency (64 samples /
+  1.3 ms Fast, 256 samples / 5.3 ms Quality at 48 kHz). Toggle it from
+  **Tools → Pitch Compensation** and pick **Fast (64-point FFT)** or
+  **Quality (256-point FFT)** in the nested submenu; both are single undo
+  steps. The choice persists in the project's `settings` JSON and old projects
+  load with compensation off/Fast. Reversed clips currently bypass
+  compensation and keep the v1 speed path (documented limitation). New tests:
+  `PitchStretcher.*` (10), `PitchCompensator.*` (6), persistence round-trip (4),
+  `Mixdown.PitchCompensation*` (3), controller/UI undo-and-sync (4).
 - **Color grading & management foundation.** `ColorGradeGraph` (DAG with
   topological sort + JSON) and `ColorSpaceManager` with a color settings panel.
 - **Motion tracking & stabilization foundation.** `MotionTracker` and

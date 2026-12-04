@@ -470,7 +470,10 @@ void PreviewPanel::stopAudio() {
     audioFeederCursor_ = -1.0;
 }
 
-void PreviewPanel::resetAudioReaders() { audioReaders_.clear(); }
+void PreviewPanel::resetAudioReaders() {
+    audioReaders_.clear();
+    audioStretchers_.clear();
+}
 
 void PreviewPanel::audioPlaybackLoop() {
     // pullMix writes a fixed block to the device; on blocking backends (ALSA,
@@ -586,9 +589,93 @@ void PreviewPanel::audioFeederLoop() {
 
                 // Reversed clips play the source window backwards, so each
                 // chunk is decoded forward from its end and flipped below.
+                bool didSeek = false;
                 if (clip.speed.reversed) {
                     (void)reader.seekToSeconds(srcEnd);
+                    didSeek = true;
                 } else if (std::abs(reader.positionSeconds() - srcStart) > 0.06) {
+                    (void)reader.seekToSeconds(srcStart);
+                    didSeek = true;
+                }
+
+                const double gain = track.gain() * clip.audio.gain;
+                const auto [clipL, clipR] = bl::PanLaw::compute(clip.audio.pan);
+                const double gainL = gain * trackL * clipL;
+                const double gainR = gain * trackR * clipR;
+
+                const bool needsStretch = std::abs(speed - 1.0) > 1e-6;
+                // Reversed clips stay on the original interpolation path: a
+                // streaming phase vocoder cannot run a source window backwards
+                // without buffering the whole clip. Documented limitation.
+                const bool usePitch =
+                    controller_->project().settings.pitchCompensation &&
+                    needsStretch && !clip.speed.reversed;
+
+                if (usePitch) {
+                    const bl::PitchQuality quality =
+                        controller_->project()
+                            .settings.pitchCompensationQuality;
+                    auto& slot = audioStretchers_[clip.id];
+                    if (!slot) slot = std::make_unique<ClipStretchState>();
+                    ClipStretchState& state = *slot;
+                    if (didSeek || !state.primed) {
+                        state.stretcher.reset();
+                        state.primed = true;
+                    }
+                    state.stretcher.configure(speed, quality);
+
+                    // Feed exactly the source the vocoder still needs for this
+                    // block. It may look past the block's own source window
+                    // (that is the algorithmic latency), but never past the
+                    // clip's trim, where silence must flush the tail.
+                    const size_t needIn =
+                        state.stretcher.inputFramesNeeded(count);
+                    const double limitSec =
+                        clip.source.sourceOut.toSeconds();
+                    const double remainingSec =
+                        std::max(0.0, limitSec - reader.positionSeconds());
+                    const size_t remaining = static_cast<size_t>(
+                        std::llround(remainingSec * kRate));
+                    const size_t actualIn = std::min(needIn, remaining);
+                    if (actualIn > 0) {
+                        const uint32_t got = reader.pull(
+                            stretchInput_,
+                            static_cast<uint32_t>(actualIn));
+                        if (got > 0) {
+                            const float* planes[2] = {
+                                stretchInput_.channelData(0),
+                                stretchInput_.channelData(1)};
+                            state.stretcher.pushPlanar(planes, got, 2);
+                        }
+                        if (got < actualIn) {
+                            state.stretcher.pushSilence(actualIn - got, 2);
+                        }
+                    }
+                    if (needIn > actualIn) {
+                        state.stretcher.pushSilence(needIn - actualIn, 2);
+                    }
+
+                    stretchOutput_.resize(count, 2);
+                    float* outPlanes[2] = {
+                        stretchOutput_.channelData(0),
+                        stretchOutput_.channelData(1)};
+                    state.stretcher.pullPlanar(outPlanes, count, 2);
+
+                    for (uint32_t i = 0; i < count; ++i) {
+                        mix.channelData(0)[offset + i] +=
+                            stretchOutput_.channelData(0)[i] *
+                            static_cast<float>(gainL);
+                        mix.channelData(1)[offset + i] +=
+                            stretchOutput_.channelData(1)[i] *
+                            static_cast<float>(gainR);
+                    }
+                    continue;
+                }
+
+                // Feature off (or reversed): original interpolation path. Drop
+                // any stale vocoder state so a later re-enable starts clean.
+                if (audioStretchers_.erase(clip.id) > 0 &&
+                    !clip.speed.reversed) {
                     (void)reader.seekToSeconds(srcStart);
                 }
 
@@ -606,14 +693,7 @@ void PreviewPanel::audioFeederLoop() {
                     }
                 }
 
-                const double gain =
-                    track.gain() * clip.audio.gain;
-                const auto [clipL, clipR] = bl::PanLaw::compute(clip.audio.pan);
-                const double gainL = gain * trackL * clipL;
-                const double gainR = gain * trackR * clipR;
-
                 const uint32_t copy = std::min(produced, count);
-                const bool needsStretch = std::abs(speed - 1.0) > 1e-6;
 
                 for (uint32_t i = 0; i < copy; ++i) {
                     float left = 0.0f;

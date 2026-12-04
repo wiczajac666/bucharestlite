@@ -30,6 +30,8 @@ public:
         std::vector<MediaBinItem> mediaBin;
         MediaDecodeSource::Spec plugins;
         std::vector<bl::NestedSequence> nestedSequences;
+        bool pitchCompensation{false};
+        bl::PitchQuality pitchCompensationQuality{bl::PitchQuality::Fast};
     };
 
     explicit ExportWorker(QObject* parent = nullptr);

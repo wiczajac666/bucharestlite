@@ -116,6 +116,7 @@ private:
     void loadProxyConfig();
     void syncProxyJobs();
     void updateProxyStatusLabel();
+    void syncPitchCompensationActions();
 
     void startExport();
     void startBatchExport();
@@ -228,6 +229,9 @@ private:
     QAction* nextTimelineTabAction_{nullptr};
     QAction* previousTimelineTabAction_{nullptr};
     QAction* compareQualityAction_{nullptr};
+    QAction* pitchCompensationAction_{nullptr};
+    QAction* pitchQualityFastAction_{nullptr};
+    QAction* pitchQualityQualityAction_{nullptr};
     QAction* fullScreenPreviewAction_{nullptr};
     QAction* sourceMarkInAction_{nullptr};
     QAction* sourceMarkOutAction_{nullptr};

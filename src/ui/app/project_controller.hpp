@@ -73,6 +73,11 @@ public:
 
     // Undoable project mutations (wired into UndoStack::push).
     void renameProject(const QString& name);
+    // Optional pitch-preserving speed compensation. Both are one undo step and
+    // no-ops when the value is unchanged, so the UI can call them from a
+    // checkable action without creating empty history entries.
+    void setPitchCompensation(bool enabled);
+    void setPitchCompensationQuality(bl::PitchQuality quality);
     bool addToMediaBin(const QString& path);
     // Adds a rendered title still plus its bl::TitleSpec (as JSON, serialised
     // with bl::to_json) to the media bin as a single undo step. The spec is

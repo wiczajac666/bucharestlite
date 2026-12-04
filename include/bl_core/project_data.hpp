@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bl_core/pitch_quality.hpp>
+
 #include <nlohmann/json.hpp>
 
 #include <string>
@@ -11,6 +13,11 @@ struct ProjectSettings {
     std::string name;
     std::string author;
     std::string createdIso8601;
+
+    // Optional pitch-preserving speed compensation. Off by default so opening
+    // an existing v1 project and playing it back is byte-for-byte unchanged.
+    bool pitchCompensation{false};
+    PitchQuality pitchCompensationQuality{PitchQuality::Fast};
 };
 
 struct MediaBinItem {
@@ -59,7 +66,9 @@ struct ProjectData {
 
 inline bool operator==(const ProjectSettings& a, const ProjectSettings& b) {
     return a.name == b.name && a.author == b.author &&
-           a.createdIso8601 == b.createdIso8601;
+           a.createdIso8601 == b.createdIso8601 &&
+           a.pitchCompensation == b.pitchCompensation &&
+           a.pitchCompensationQuality == b.pitchCompensationQuality;
 }
 
 inline bool operator==(const MediaBinFolder& a, const MediaBinFolder& b) {

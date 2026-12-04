@@ -221,7 +221,8 @@ tests, a green `ctest --preset linux-release`, doc updates and a commit.
 Plan and live task database: `PLAN_V2.0.md`, `docs/ORCHESTRATOR_STATE.md`.
 Current gate: **Gate V2.1 signed off** — the nested-sequence tabbed UI meets its
 acceptance criteria (`TimelineTabs.*`, tab persistence, `Ctrl+Tab`, breadcrumb).
-V2.1.2 frei0r loading is wired and fixture-tested; next is OpenFX/LADSPA.
+V2.1.2 frei0r loading and V2.1.4 pitch compensation are wired and tested;
+next is OpenFX/LADSPA.
 
 - [x] **v2 foundation batch** — landed the current working tree after a green
   release gate (`linux-release`: **1092/1092**, 5 GL skips). Contents:
@@ -285,3 +286,38 @@ V2.1.2 frei0r loading is wired and fixture-tested; next is OpenFX/LADSPA.
     plugin; `Frei0rAdapterTest.*` (3 tests, only with `BL_BUILD_FREE0R=ON`)
     covers discovery/catalog/ParamSpec, idempotency, and a real BGRA frame
     transform. Gates: OFF **1106/1106**, ON **1109/1109** (5 GL skips each).
+
+- [x] **V2.1.4 — Audio pitch compensation (Done)** — optional, default-off
+  pitch-preserving speed change in preview and export:
+  - **Engine.** `PitchCompensator` is now a streaming phase vocoder (no
+    librubberband; `BL_BUILD_RUBBERBAND` stays unwired) with
+    `pushPlanar/pushInterleaved/pushSilence`, `pullPlanar/pullInterleaved`,
+    exact input/output accounting, speed==1 bypass and Hermitian real output.
+    `PitchStretcher` wraps it with logical frame counters so padded latency
+    silence never drifts block accounting; `pull*` always returns exactly the
+    requested length.
+  - **Tiers.** Fast = 64-point FFT (1.3 ms latency at 48 kHz), Quality =
+    256-point FFT (5.3 ms). Both stay within the ±2% pitch target on the
+    0.5x/2.0x sine tests, so Fast remains the default tier.
+  - **Settings.** `ProjectSettings::pitchCompensation{false}` and
+    `pitchCompensationQuality{Fast}` serialize in the existing `"settings"`
+    JSON object (`"pitchCompensation"`, `"pitchCompensationQuality":
+    "fast"|"quality"`). Unknown quality strings fall back to Fast, and legacy
+    projects load off/Fast.
+  - **Preview.** `PreviewPanel` keeps one `PitchStretcher` per clip id,
+    reuses two scratch `AudioBuffer`s, resets on seek/flush/reader reset, and
+    keeps the original byte-identical path when the setting is off or the
+    clip is at 1x. Reversed clips bypass compensation (documented limitation).
+  - **Export.** `TimelineMixdown::render` mirrors the same behavior per
+    `ActiveClip`, feeding the vocoder in `blockSamples` chunks clamped to the
+    trim and padding silence past it. Settings reach the mixdown through
+    `ExportRunner::Input` → `ExportWorker::Request`; batch export uses
+    `BatchExportDialog::AppContext::settingsOf`.
+  - **UI.** **Tools → Pitch Compensation** (checkable) plus an exclusive
+    **Pitch Compensation Quality** submenu. Both go through
+    `ProjectController` `FunctionCommand`s (one undo step, no-op when
+    unchanged), stay synced after open/undo/redo, and are disabled with no
+    project.
+  - **Tests.** `PitchStretcher.*` (10), `PitchCompensator.*` (6), persistence
+    (4), `Mixdown.PitchCompensation*` (3), controller (1) and
+    `MainWindow.PitchCompensation*` (3).

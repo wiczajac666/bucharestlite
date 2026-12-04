@@ -295,6 +295,8 @@ Result<void> ExportRunner::run(Input input, Progress onProgress) {
             lengthSeconds * plan.sampleRate));
         mix.host = &host;
         mix.abort = input.abort;
+        mix.pitchCompensation = input.pitchCompensation;
+        mix.pitchCompensationQuality = input.pitchCompensationQuality;
 
         auto mediaResolver =
             [mediaBin = &input.mediaBin](

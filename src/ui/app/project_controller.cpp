@@ -212,6 +212,37 @@ void ProjectController::renameProject(const QString& name) {
         }));
 }
 
+void ProjectController::setPitchCompensation(bool enabled) {
+    const bool old = project_.settings.pitchCompensation;
+    if (old == enabled) return;
+    undoStack_.push(std::make_unique<FunctionCommand>(
+        enabled ? QStringLiteral("Enable pitch compensation").toStdString()
+                : QStringLiteral("Disable pitch compensation").toStdString(),
+        [this, enabled] {
+            project_.settings.pitchCompensation = enabled;
+            emit projectChanged();
+        },
+        [this, old] {
+            project_.settings.pitchCompensation = old;
+            emit projectChanged();
+        }));
+}
+
+void ProjectController::setPitchCompensationQuality(bl::PitchQuality quality) {
+    const bl::PitchQuality old = project_.settings.pitchCompensationQuality;
+    if (old == quality) return;
+    undoStack_.push(std::make_unique<FunctionCommand>(
+        QStringLiteral("Set pitch compensation quality").toStdString(),
+        [this, quality] {
+            project_.settings.pitchCompensationQuality = quality;
+            emit projectChanged();
+        },
+        [this, old] {
+            project_.settings.pitchCompensationQuality = old;
+            emit projectChanged();
+        }));
+}
+
 bool ProjectController::addToMediaBin(const QString& path) {
     const std::string rawPath = path.toStdString();
     // Image sequences: a single dropped frame expands to the whole sequence,

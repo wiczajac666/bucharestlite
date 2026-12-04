@@ -601,6 +601,117 @@ TEST(MainWindow, FullScreenPreviewActionIsRegistered) {
               QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P));
 }
 
+TEST(MainWindow, PitchCompensationActionIsDisabledWithoutProject) {
+    ensureApp();
+    QTemporaryDir dir;
+    TempSettings storage(dir);
+    bl::ui::MainWindow window(nullptr, &storage.settings);
+    window.setPromptOnCloseEnabled(false);
+
+    auto* action = window.findChild<QAction*>(
+        QStringLiteral("actionPitchCompensation"));
+    ASSERT_NE(action, nullptr);
+    EXPECT_TRUE(action->isCheckable());
+    EXPECT_FALSE(action->isChecked());
+    EXPECT_FALSE(action->isEnabled());
+
+    auto* fast = window.findChild<QAction*>(
+        QStringLiteral("actionPitchQualityFast"));
+    auto* quality = window.findChild<QAction*>(
+        QStringLiteral("actionPitchQualityQuality"));
+    ASSERT_NE(fast, nullptr);
+    ASSERT_NE(quality, nullptr);
+    EXPECT_FALSE(fast->isEnabled());
+    EXPECT_FALSE(quality->isEnabled());
+}
+
+TEST(MainWindow, PitchCompensationActionsSyncAndAreUndoable) {
+    ensureApp();
+    QTemporaryDir dir;
+    TempSettings storage(dir);
+    bl::ui::MainWindow window(nullptr, &storage.settings);
+    window.setPromptOnCloseEnabled(false);
+    window.controller()->newProject(QStringLiteral("Pitch"));
+
+    auto* action = window.findChild<QAction*>(
+        QStringLiteral("actionPitchCompensation"));
+    auto* fast = window.findChild<QAction*>(
+        QStringLiteral("actionPitchQualityFast"));
+    auto* quality = window.findChild<QAction*>(
+        QStringLiteral("actionPitchQualityQuality"));
+    ASSERT_NE(action, nullptr);
+    ASSERT_NE(fast, nullptr);
+    ASSERT_NE(quality, nullptr);
+
+    EXPECT_TRUE(action->isEnabled());
+    EXPECT_FALSE(action->isChecked());
+    EXPECT_TRUE(fast->isChecked());
+    EXPECT_FALSE(quality->isChecked());
+    EXPECT_FALSE(window.controller()->canUndo());
+
+    action->trigger();
+    EXPECT_TRUE(action->isChecked());
+    EXPECT_TRUE(window.controller()->project().settings.pitchCompensation);
+    EXPECT_TRUE(window.controller()->canUndo());
+
+    // Exactly one undo step for the toggle.
+    window.controller()->undoStack().undo();
+    EXPECT_FALSE(action->isChecked());
+    EXPECT_FALSE(window.controller()->project().settings.pitchCompensation);
+    window.controller()->undoStack().redo();
+    EXPECT_TRUE(action->isChecked());
+    EXPECT_TRUE(window.controller()->project().settings.pitchCompensation);
+
+    quality->trigger();
+    EXPECT_TRUE(quality->isChecked());
+    EXPECT_FALSE(fast->isChecked());
+    EXPECT_EQ(window.controller()->project().settings.pitchCompensationQuality,
+              bl::PitchQuality::Quality);
+
+    window.controller()->undoStack().undo();
+    EXPECT_TRUE(fast->isChecked());
+    EXPECT_FALSE(quality->isChecked());
+    EXPECT_EQ(window.controller()->project().settings.pitchCompensationQuality,
+              bl::PitchQuality::Fast);
+}
+
+TEST(MainWindow, PitchCompensationActionsSyncAfterProjectOpen) {
+    ensureApp();
+    QTemporaryDir dir;
+    TempSettings storage(dir);
+    const QString file =
+        QDir(dir.path()).filePath(QStringLiteral("pitch.blproj"));
+
+    {
+        bl::ui::MainWindow seed(nullptr, &storage.settings);
+        seed.setPromptOnCloseEnabled(false);
+        seed.controller()->newProject(QStringLiteral("Pitch"));
+        seed.controller()->setPitchCompensation(true);
+        seed.controller()->setPitchCompensationQuality(
+            bl::PitchQuality::Quality);
+        ASSERT_TRUE(seed.controller()->saveAs(file).ok());
+    }
+
+    bl::ui::MainWindow window(nullptr, &storage.settings);
+    window.setPromptOnCloseEnabled(false);
+    ASSERT_TRUE(window.controller()->open(file).ok());
+
+    auto* action = window.findChild<QAction*>(
+        QStringLiteral("actionPitchCompensation"));
+    auto* fast = window.findChild<QAction*>(
+        QStringLiteral("actionPitchQualityFast"));
+    auto* quality = window.findChild<QAction*>(
+        QStringLiteral("actionPitchQualityQuality"));
+    ASSERT_NE(action, nullptr);
+    ASSERT_NE(fast, nullptr);
+    ASSERT_NE(quality, nullptr);
+
+    EXPECT_TRUE(action->isEnabled());
+    EXPECT_TRUE(action->isChecked());
+    EXPECT_TRUE(quality->isChecked());
+    EXPECT_FALSE(fast->isChecked());
+}
+
 TEST(MainWindow, FullScreenPreviewTogglesDetachAndRestore) {
     ensureApp();
     QTemporaryDir dir;

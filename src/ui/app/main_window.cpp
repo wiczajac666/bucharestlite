@@ -28,6 +28,7 @@
 
 #include <QAbstractSpinBox>
 #include <QAction>
+#include <QActionGroup>
 #include <QSignalBlocker>
 #include <QApplication>
 #include <QCloseEvent>
@@ -1342,6 +1343,42 @@ void MainWindow::buildActions() {
     registerAction(compareQualityAction_, "tools.compare_quality",
                    tr("Compare Quality..."), QKeySequence());
 
+    pitchCompensationAction_ = new QAction(tr("Pitch Compensation"), this);
+    pitchCompensationAction_->setObjectName(
+        QStringLiteral("actionPitchCompensation"));
+    pitchCompensationAction_->setCheckable(true);
+    pitchCompensationAction_->setToolTip(
+        tr("Preserve pitch when clips play faster or slower (off by default)"));
+    connect(pitchCompensationAction_, &QAction::toggled, this, [this](bool on) {
+        if (!controller_ || !controller_->isOpen()) return;
+        controller_->setPitchCompensation(on);
+    });
+    registerAction(pitchCompensationAction_, "tools.pitch_compensation",
+                   tr("Pitch Compensation"), QKeySequence());
+
+    pitchQualityFastAction_ = new QAction(tr("Fast (64-point FFT)"), this);
+    pitchQualityFastAction_->setObjectName(
+        QStringLiteral("actionPitchQualityFast"));
+    pitchQualityFastAction_->setCheckable(true);
+    connect(pitchQualityFastAction_, &QAction::triggered, this, [this] {
+        if (!controller_ || !controller_->isOpen()) return;
+        controller_->setPitchCompensationQuality(bl::PitchQuality::Fast);
+    });
+    registerAction(pitchQualityFastAction_, "tools.pitch_quality_fast",
+                   tr("Fast (64-point FFT)"), QKeySequence());
+
+    pitchQualityQualityAction_ = new QAction(tr("Quality (256-point FFT)"),
+                                             this);
+    pitchQualityQualityAction_->setObjectName(
+        QStringLiteral("actionPitchQualityQuality"));
+    pitchQualityQualityAction_->setCheckable(true);
+    connect(pitchQualityQualityAction_, &QAction::triggered, this, [this] {
+        if (!controller_ || !controller_->isOpen()) return;
+        controller_->setPitchCompensationQuality(bl::PitchQuality::Quality);
+    });
+    registerAction(pitchQualityQualityAction_, "tools.pitch_quality_quality",
+                   tr("Quality (256-point FFT)"), QKeySequence());
+
     fullScreenPreviewAction_ = new QAction(tr("Full Screen Preview"), this);
     fullScreenPreviewAction_->setObjectName(
         QStringLiteral("actionFullScreenPreview"));
@@ -1495,6 +1532,16 @@ void MainWindow::buildMenuAndToolbar() {
 
     auto* toolsMenu = menuBar()->addMenu(tr("&Tools"));
     toolsMenu->addAction(compareQualityAction_);
+    toolsMenu->addSeparator();
+    toolsMenu->addAction(pitchCompensationAction_);
+    auto* pitchQualityMenu =
+        toolsMenu->addMenu(tr("Pitch Compensation Quality"));
+    auto* pitchQualityGroup = new QActionGroup(this);
+    pitchQualityGroup->setExclusive(true);
+    pitchQualityGroup->addAction(pitchQualityFastAction_);
+    pitchQualityGroup->addAction(pitchQualityQualityAction_);
+    pitchQualityMenu->addAction(pitchQualityFastAction_);
+    pitchQualityMenu->addAction(pitchQualityQualityAction_);
     toolsMenu->addSeparator();
     auto* preferencesAction = new QAction(tr("Preferences..."), this);
     connect(preferencesAction, &QAction::triggered, this,
@@ -1872,6 +1919,7 @@ void MainWindow::startBatchExport() {
         return spec;
     };
     context.nestedSequencesOf = [this] { return controller_->nestedSequences(); };
+    context.settingsOf = [this] { return controller_->project().settings; };
     context.exportBusy = [this] { return exportBusy(); };
     context.queuePath =
         QString::fromStdString(defaultExportQueuePath());
@@ -1935,11 +1983,14 @@ void MainWindow::startExport() {
     exportBusy_ = true;
     exportAction_->setEnabled(false);
 
-    ExportWorker::Request request{dialog.settings(),
-                                  controller_->timeline().snapshot(),
-                                  controller_->mediaBin(),
-                                  previewPanel_->pluginDirs(),
-                                  controller_->nestedSequences()};
+    ExportWorker::Request request{
+        dialog.settings(),
+        controller_->timeline().snapshot(),
+        controller_->mediaBin(),
+        previewPanel_->pluginDirs(),
+        controller_->nestedSequences(),
+        controller_->project().settings.pitchCompensation,
+        controller_->project().settings.pitchCompensationQuality};
 
     auto* progress = new ExportProgressDialog(this);
     progress->attach(exportWorker_);
@@ -1961,6 +2012,10 @@ void MainWindow::startExport() {
 
 void MainWindow::connectController() {
     connect(controller_, &ProjectController::projectChanged, this, &MainWindow::updateTitle);
+    connect(controller_, &ProjectController::projectChanged, this,
+            &MainWindow::syncPitchCompensationActions);
+    connect(controller_, &ProjectController::undoChanged, this,
+            &MainWindow::syncPitchCompensationActions);
     connect(controller_, &ProjectController::projectChanged, this, &MainWindow::syncMeterAnalysis);
     connect(controller_, &ProjectController::projectChanged, this, &MainWindow::syncThumbnailJobs);
     // New imports (and finished proxy jobs) can make more media eligible.
@@ -1984,6 +2039,34 @@ void MainWindow::connectController() {
     });
     connect(controller_, &ProjectController::statusMessage,
             this, [this](const QString& message) { statusBar()->showMessage(message, 3000); });
+    syncPitchCompensationActions();
+}
+
+void MainWindow::syncPitchCompensationActions() {
+    if (!pitchCompensationAction_) return;
+    const bool open = controller_ && controller_->isOpen();
+    const bool enabled =
+        open && controller_->project().settings.pitchCompensation;
+    const bl::PitchQuality quality =
+        controller_ ? controller_->project().settings.pitchCompensationQuality
+                    : bl::PitchQuality::Fast;
+
+    {
+        const QSignalBlocker block(pitchCompensationAction_);
+        pitchCompensationAction_->setEnabled(open);
+        pitchCompensationAction_->setChecked(enabled);
+    }
+    if (pitchQualityFastAction_) {
+        const QSignalBlocker block(pitchQualityFastAction_);
+        pitchQualityFastAction_->setEnabled(open);
+        pitchQualityFastAction_->setChecked(quality == bl::PitchQuality::Fast);
+    }
+    if (pitchQualityQualityAction_) {
+        const QSignalBlocker block(pitchQualityQualityAction_);
+        pitchQualityQualityAction_->setEnabled(open);
+        pitchQualityQualityAction_->setChecked(
+            quality == bl::PitchQuality::Quality);
+    }
 }
 
 void MainWindow::updateTitle() {

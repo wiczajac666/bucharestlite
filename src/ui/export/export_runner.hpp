@@ -40,6 +40,8 @@ public:
         std::vector<bl::NestedSequence> nestedSequences;
         MediaDecodeSource::Spec plugins;
         std::atomic<bool>* abort = nullptr;
+        bool pitchCompensation = false;
+        bl::PitchQuality pitchCompensationQuality = bl::PitchQuality::Fast;
     };
 
     using Progress = std::function<void(const ExportProgressInfo&)>;

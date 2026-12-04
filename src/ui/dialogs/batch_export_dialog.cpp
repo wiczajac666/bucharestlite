@@ -209,6 +209,8 @@ void BatchExportDialog::runAll() {
         context_.pluginSpecOf();
     std::vector<bl::NestedSequence> nestedSequencesValue;
     if (context_.nestedSequencesOf) nestedSequencesValue = context_.nestedSequencesOf();
+    bl::ProjectSettings settingsValue;
+    if (context_.settingsOf) settingsValue = context_.settingsOf();
 
     bool any = false;
     for (ExportJob& job : jobs_) {
@@ -222,9 +224,14 @@ void BatchExportDialog::runAll() {
         emit queueFinished();
         return;
     }
-    ExportWorker::Request sharedRequest{ExportSettings{}, snapshot,
-                                        mediaBinValue, pluginSpecValue,
-                                        nestedSequencesValue};
+    ExportWorker::Request sharedRequest{
+        ExportSettings{},
+        snapshot,
+        mediaBinValue,
+        pluginSpecValue,
+        nestedSequencesValue,
+        settingsValue.pitchCompensation,
+        settingsValue.pitchCompensationQuality};
     requestQueue_.emplace(std::move(sharedRequest));
     rebuildTable();
     persist();

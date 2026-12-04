@@ -5,9 +5,9 @@
 > automated tests, and keeps the task queue below current.
 >
 > **Last updated:** 2026-12-04
-> **Current sprint:** v2.0 foundations — V2.1.1 and V2.1.2 (frei0r) are signed
-> off; V2.1.4 pitch compensation is in progress. OpenFX/LADSPA is deferred to
-> its own slice (see Task Queue).
+> **Current sprint:** v2.0 foundations — V2.1.1, V2.1.2 (frei0r) and V2.1.4
+> (pitch compensation) are done. OpenFX/LADSPA is deferred to its own slice
+> (see Task Queue).
 > **Gate discipline:** `ctest --preset linux-release` green before any merge.
 
 ---
@@ -18,8 +18,8 @@
 |---|---|
 | Configure | `cmake --preset linux-release` — OK |
 | Build | `cmake --build build/linux-release -j32` — OK, no warnings-as-errors hit |
-| Tests | **1106/1106 passed** (`-j1`, twice), 5 GL tests skipped, 60.9 s |
-| frei0r build | `build/linux-release-frei0r` (`BL_BUILD_FREE0R=ON`) — **1109/1109 passed** (`-j1`), 5 GL skips; includes 3 `Frei0rAdapterTest.*` |
+| Tests | **1127/1127 passed** (`-j1`), 5 GL tests skipped, 63.3 s |
+| frei0r build | `build/linux-release-frei0r` (`BL_BUILD_FREE0R=ON`) — **1130/1130 passed** (`ctest --test-dir ... -j1`), 5 GL skips; includes 3 `Frei0rAdapterTest.*` |
 | Tree | V2.1.2 frei0r wiring + teardown fix merged (see git log) |
 
 **Serial runs are authoritative.** The intermittent `MainWindow.*` /
@@ -44,7 +44,7 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
 | V2.1.2 frei0r adapter | Plugins | P0 | **Done** | — | `BL_BUILD_FREE0R` (default **OFF**) now loads at startup (`main.cpp`, before `MainWindow`), registers `frei0r.*` effects visible in the Inspector via `EffectRegistry::catalog()`, supports `BL_FREI0R_PATH` and `loadFrei0rEffectsFromDirectory()`, and is idempotent. Fixture-backed `Frei0rAdapterTest.*` (3) run only with the option ON. |
 | V2.1.2 OpenFX / LADSPA adapters | Plugins | P0 | **Deferred** | frei0r wiring | No `ladspa.h`/`ofxCore.h` on this box. LADSPA is **audio-only** and has no audio-effect chain to attach to. OpenFX needs a hand-rolled host ABI (property/param/image suites) + fixture; scheduled as its own slice after V2.1.4. Decision recorded rather than faking coverage. |
 | V2.1.3 Multi-cam | Backend + Frontend | P1 | **Foundation** | — | `MultiCamClip` (angles, segments, `switchAngle`, `flatten`, JSON) only. No tests, no multi-stream probe, no sync, no viewer, no export. |
-| V2.1.4 Pitch compensation | Backend | P1 | **In progress** | — | `PitchCompensator` + 6 tests. Builder-Backend: pitch-stability validation, streaming wrapper, `ProjectSettings` toggle (default off), preview + export wiring. `BL_BUILD_RUBBERBAND` stays unwired (custom phase vocoder is the plan). |
+| V2.1.4 Pitch compensation | Backend | P1 | **Done** | — | Streaming `PitchCompensator` + `PitchStretcher`, `ProjectSettings` toggle (default off, Fast/Quality tiers), preview + export wiring, Tools menu/undo, persistence, and 21 new tests. `BL_BUILD_RUBBERBAND` stays unwired (custom phase vocoder). |
 | V2.1.5 Online resources | Backend | P2 | **Not started** | — | Pexels/Pixabay/Freesound. |
 | V2.1.6 Auto-subtitles | Backend + Frontend | P2 | **Beta (stub)** | — | `File → Auto-Generate Subtitles…` + `AutoSubtitleDialog` wired; `SubtitleGenerator` returns *unavailable* — no Whisper/VOSK backend. |
 | V2.2.1 Video stabilization | Backend | P1 | **Foundation** | motion tracking | Analyzer + applier + 4 tests; no compositor/UI integration. |
@@ -85,7 +85,8 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
 
 ## Failed Tests
 
-- None on the final gates: OFF **1106/1106** (`-j1`, twice) and ON **1109/1109**.
+- None on the final gates: OFF **1127/1127** (`-j1`) and ON **1130/1130**
+  (`ctest --test-dir build/linux-release-frei0r -j1`), 5 GL skips each.
 - **Fixed (2026-12-04): `MainWindow` teardown abort.** Repeated tab tests
   aborted with `std::system_error` ("Invalid argument"). gdb pinned it to
   `UndoHistoryPanel::~UndoHistoryPanel` calling `UndoStack::removeStateCallback`
@@ -113,9 +114,10 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
   made in a tab that was since closed applies to the retained (hidden) timeline
   instead of the visible one — harmless but not visible.
 - **Unwired v2 code.** Several modules are exercised only by unit tests
-  (`PitchCompensator`, `MotionTracker`, `StabilizationAnalyzer`,
-  `ColorGradeGraph`, `SvgTitle`, `MultiCamClip`) and could rot silently. Each
-  needs a pipeline/UI integration task before V2.1/V2.2 can be gated.
+  (`MotionTracker`, `StabilizationAnalyzer`, `ColorGradeGraph`, `SvgTitle`,
+  `MultiCamClip`) and could rot silently. Each needs a pipeline/UI integration
+  task before V2.1/V2.2 can be gated. `PitchCompensator` is now wired into
+  preview and export and is no longer in this list.
 - **`BL_BUILD_FREE0R` defaults OFF**, so a normal build ships without the
   adapter and without any frei0r effects in the Inspector. Packaging that wants
   them must configure `-DBL_BUILD_FREE0R=ON` and ship the plugin directory; the
@@ -147,17 +149,19 @@ Only one builder sub-agent may run at a time (per `ORCHESTRATOR.md`).
   QSettings persistence/stale-id handling. `linux-release` is 1106/1106 green.
 - **V2.1.2 frei0r** — **Done**: startup load, Inspector visibility, env/dir
   overrides, idempotent registration, and 3 fixture-backed adapter tests
-  (option ON only; ON build 1109/1109). OpenFX/LADSPA remain not started.
+  (option ON only; ON build 1130/1130). OpenFX/LADSPA remain not started.
+- **V2.1.4 pitch compensation** — **Done**: streaming phase vocoder with exact
+  block accounting, Fast/Quality tiers, default-off project setting persisted
+  in `"settings"`, preview + export wiring, and Tools menu undo/sync. Pitch is
+  preserved at 0.5x/2.0x within 2%; latency is 1.3 ms (Fast) / 5.3 ms
+  (Quality) at 48 kHz. Reversed clips bypass compensation.
 - **MainWindow teardown crash** — **fixed and regression-tested**.
-- Recommended next task: V2.1.4 `PitchCompensator` pipeline wiring, or an
-  explicit scope decision on OpenFX/LADSPA (headers absent; LADSPA needs an
-  audio-effect chain first).
+- Recommended next task: an explicit scope decision on OpenFX/LADSPA (headers
+  absent; LADSPA needs an audio-effect chain first).
 
 ## Next Actions
 
 1. Decide OpenFX/LADSPA scope: vendor minimal headers for OpenFX, and defer
    LADSPA until an audio-effect chain exists (it cannot use `EffectRegistry`).
-2. Wire `PitchCompensator` into the playback/mixdown path (or explicitly defer
-   with a documented decision).
-3. Add `~Frei0rPlugin` (deinit + dlclose) and cover it.
-4. Re-run `linux-tsan` on the v2 batch and record the result here.
+2. Add `~Frei0rPlugin` (deinit + dlclose) and cover it.
+3. Re-run `linux-tsan` on the v2 batch and record the result here.
