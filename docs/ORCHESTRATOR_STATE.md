@@ -7,7 +7,8 @@
 > **Last updated:** 2026-12-06
 > **Current sprint:** v2.0 foundations — V2.1.1, V2.1.2 (frei0r + OpenFX),
 > V2.1.3 (LADSPA audio inserts) and V2.1.4 (pitch compensation) are done.
-> Multi-cam and online resources are **deferred to v3.0** (`PLAN_V3.0.md`).
+> Multi-cam, online resources and auto-subtitles are **deferred to v3.0**
+> (`PLAN_V3.0.md`).
 > **Gate discipline:** `ctest --preset linux-release` green before any merge.
 
 ---
@@ -49,7 +50,7 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
 | V2.1.3 Multi-cam | Backend + Frontend | P1 | **Deferred (v3.0)** | — | Moved to `PLAN_V3.0.md` §V3.0.1. Foundation only today: `MultiCamClip` (angles, segments, `switchAngle`, `flatten`, JSON) in `bl_timeline`, no tests/probe/sync/viewer/export. |
 | V2.1.4 Pitch compensation | Backend | P1 | **Done** | — | Streaming `PitchCompensator` + `PitchStretcher`, `ProjectSettings` toggle (default off, Fast/Quality tiers), preview + export wiring, Tools menu/undo, persistence, and 21 new tests. `BL_BUILD_RUBBERBAND` stays unwired (custom phase vocoder). |
 | V2.1.5 Online resources | Backend | P2 | **Deferred (v3.0)** | — | Moved to `PLAN_V3.0.md` §V3.0.2. Network/OAuth/licensing work should not gate the offline-verifiable v2 release. |
-| V2.1.6 Auto-subtitles | Backend + Frontend | P2 | **Beta (stub)** | — | `File → Auto-Generate Subtitles…` + `AutoSubtitleDialog` wired; `SubtitleGenerator` returns *unavailable* — no Whisper/VOSK backend. |
+| V2.1.6 Auto-subtitles | Backend + Frontend | P2 | **Deferred (v3.0)** | — | Moved to `PLAN_V3.0.md` §V3.0.3. Dialog shell exists (`File → Auto-Generate Subtitles…`), but `SubtitleGenerator` returns *unavailable* — no Whisper/VOSK backend. |
 | V2.2.1 Video stabilization | Backend | P1 | **Foundation** | motion tracking | Analyzer + applier + 4 tests; no compositor/UI integration. |
 | V2.2.2 Motion tracking | Backend | P1 | **Foundation** | — | `MotionTracker` + 4 tests; no preview UI, no data binding to effects. |
 | V2.2.3 Node color grading | Backend + Frontend | P2 | **Foundation** | — | `ColorGradeGraph` + 5 tests; no node editor, no render-pipeline integration. |
@@ -174,14 +175,14 @@ Only one builder sub-agent may run at a time (per `ORCHESTRATOR.md`).
   `LadspaHostTest.*` plus `Mixdown.LadspaInsertScalesClipAudio` (option ON
   only). Not hosted: surround layouts, >2 audio ports, audio generators.
 - **MainWindow teardown crash** — **fixed and regression-tested**.
-- Recommended next task: close out the v2.2/v2.3 foundation items still listed below (stabilization/motion-tracking integration, OCIO panel reachability, title rendering). Multi-cam and online resources now live in `PLAN_V3.0.md`.
+- Recommended next task: close out the v2.2/v2.3 foundation items still listed below (stabilization/motion-tracking integration, OCIO panel reachability, title rendering). Multi-cam, online resources and auto-subtitles now live in `PLAN_V3.0.md`.
 
 ## Next Actions
 
 1. Run `linux-tsan` on the v2 batch and record the result here.
 2. Triage the remaining v2.2/v2.3 **Foundation/Beta** items:
    stabilization applier, motion-tracking UI binding, OCIO panel entry point,
-   title/SVG rendering. Multi-cam and online resources are deferred to
-   `PLAN_V3.0.md`.
+   title/SVG rendering. Multi-cam, online resources and auto-subtitles are
+   deferred to `PLAN_V3.0.md`.
 3. LADSPA follow-ups: expose control outputs, add an audio-generator path if
    one is ever needed, and cover the preview feeder with a fixture test.

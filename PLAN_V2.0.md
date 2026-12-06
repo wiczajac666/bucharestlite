@@ -46,7 +46,7 @@ Each feature rated on: **User Value** (how many users benefit), **Implementation
 | **P2** | Online resources (Pexels/Pixabay/Freesound) | Medium | Medium | Medium | Low | **v3.0** (deferred) |
 | **P2** | Node-based color grading | High | High | High | Medium | V2.2 |
 | **P2** | OCIO color management | Medium | Medium | Medium | Low | V2.2 |
-| **P2** | Auto-subtitle generation (Whisper/VOSK) | Medium | Medium | Medium | Medium | V2.1 |
+| **P2** | Auto-subtitle generation (Whisper/VOSK) | Medium | Medium | Medium | Medium | **v3.0** (deferred) |
 | **P2** | Advanced title templates | Low | Low | Low | Low | V2.1 |
 | **P2** | SVG vector titles | Low | Medium | Low | Low | V2.2 |
 | **P3** | 8K timeline support | Medium | Low | Medium | Low | V2.1 |
@@ -186,33 +186,12 @@ offline-verifiable v2.0 release.
 
 The full spec is carried in `PLAN_V3.0.md` §V3.0.2.
 
-### V2.1.6 — Auto-Subtitle Generation (Whisper/VOSK)
-**Priority:** P2 | **Effort:** Medium | **Risk:** Medium
+### V2.1.6 — Auto-Subtitle Generation (Whisper/VOSK) (Deferred to v3.0)
+**Status:** Deferred. The dialog shell exists, but there is no Whisper/VOSK
+backend; shipping a real generator means choosing a backend, distributing
+models, and keeping CI offline. That is a v3.0 integration effort.
 
-**Spec:**
-- `File → Auto-Generate Subtitles…` opens a dialog (model selection, language, output track)
-- Whisper (local) for accuracy; VOSK (faster, offline) as lightweight alternative
-- Results placed on a new "Subtitles" video track (same model as manual SRT import)
-- Progress bar + cancel support via `JobManager`
-- Editable transcription (user can correct errors before export)
-
-**Architecture:**
-- `SubtitleGenerator` interface — abstracts Whisper/VOSK backends
-- `WhisperGenerator` — calls `whisper.cpp` CLI or C API
-- `VOSKGenerator` — uses VOSK's streaming API for fast results
-- Model download: first run prompts for model size (tiny/base/small/medium/large)
-- Result → `SubtitleCue[]` → placed via `TimelineEditController::importSubtitleCues`
-
-**Tests:**
-- Generator: known audio file → expected transcript (fuzzy match)
-- Placement: generated cues placed on new subtitle track, valid SRT export
-- Cancel: cancellation stops generation, partial results preserved
-
-**Deliverables:**
-- `include/bl_timeline/subtitle_generator.{hpp,cpp}`
-- `src/core/subtitle_generator/` — Whisper/VOSK implementations
-- Unit tests: `SubtitleGeneratorTest.*`
-- Docs: user guide section, model requirements
+The full spec is carried in `PLAN_V3.0.md` §V3.0.3.
 
 ---
 
@@ -455,10 +434,10 @@ All third-party dependencies are optional (`BL_BUILD_*` CMake options) with grac
 | V2.3 | 2.3.0 | ~4-6 weeks | Quality of life |
 
 **Total v2.0 effort:** ~32-46 weeks (all features, single developer).
-Multi-cam and online resources are **not** in this total — they moved to
-`PLAN_V3.0.md`.
-**Parallelizable:** Yes — plugin loading and subtitle generation can proceed
-in parallel with core features.
+Multi-cam, online resources and auto-subtitles are **not** in this total —
+they moved to `PLAN_V3.0.md`.
+**Parallelizable:** Yes — plugin loading can proceed in parallel with core
+features.
 
 ---
 
@@ -474,7 +453,7 @@ in parallel with core features.
 | Online resources | §112 | §18 | P2 (v3.0) |
 | Node-based grading | §77 | §18 | P2 |
 | OCIO color mgmt | §77 | §18 | P2 |
-| Auto-subtitles | §62 | §18 | P2 |
+| Auto-subtitles | §62 | §18 | P2 (v3.0) |
 | Audio pitch comp | §30 | §18 | P1 |
 | 8K support | §111 | §13 | P3 |
 | Advanced titles | §60 | §5.2 | P2 |
