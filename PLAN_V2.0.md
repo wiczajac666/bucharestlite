@@ -39,11 +39,11 @@ Each feature rated on: **User Value** (how many users benefit), **Implementation
 |----------|---------|-------|--------|------|------|-------|
 | **P0** | Nested sequences (tabbed UI) | High | Medium | Medium | Low | V2.1 |
 | **P0** | OpenFX / frei0r / LADSPA plugin loading | High | Medium | High | Low | V2.1 |
-| **P1** | Multi-cam editing | High | High | High | Medium | V2.1 |
+| **P1** | Multi-cam editing | High | High | High | Medium | **v3.0** (deferred) |
 | **P1** | Audio pitch compensation | Medium | Medium | Medium | Medium | V2.1 |
 | **P1** | Video stabilization | Medium | High | Medium | Medium | V2.2 |
 | **P1** | Motion tracking | Medium | High | Medium | Medium | V2.2 |
-| **P2** | Online resources (Pexels/Pixabay/Freesound) | Medium | Medium | Medium | Low | V2.1 |
+| **P2** | Online resources (Pexels/Pixabay/Freesound) | Medium | Medium | Medium | Low | **v3.0** (deferred) |
 | **P2** | Node-based color grading | High | High | High | Medium | V2.2 |
 | **P2** | OCIO color management | Medium | Medium | Medium | Low | V2.2 |
 | **P2** | Auto-subtitle generation (Whisper/VOSK) | Medium | Medium | Medium | Medium | V2.1 |
@@ -144,39 +144,13 @@ control ports as `port_<index>` params and skips surround layouts and audio
 generators rather than faking them. Scope and tests are documented in the
 developer guide.
 
-### V2.1.3 — Multi-Cam Workflow
-**Priority:** P1 | **Effort:** High | **Risk:** Medium
+### V2.1.3 — Multi-Cam Workflow (Deferred to v3.0)
+**Status:** Deferred. The workflow layer needs multi-stream probing, sync, a
+viewer, and angle-aware export — a project of its own rather than a v2.1 slice.
+The `MultiCamClip` data model already exists in `bl_timeline` as a foundation;
+no tests, probe, sync, viewer, or export are wired.
 
-Design note in `PHASE5_DESIGN_NOTES.md`. Requires model changes.
-
-**Spec:**
-- `MultiCamClip` — a clip wrapping N video angles + reference audio
-- Angle switching: clicking an angle in the viewer cuts a new segment
-- Sync points: from timecode (SMPTE) or audio cross-correlation
-- Viewer grid: shows all angles simultaneously, click to select
-- Flatten on commit: collapses angles to a single clip
-- Export honours chosen angles per segment
-
-**Architecture:**
-- New `MultiCamClip` domain object in `bl_timeline`
-- Media source probe detects multi-angle containers (e.g., `.mxf`, multi-track `.mp4`)
-- `MultiCamViewer` panel in `bl_ui` — 2×2 grid by default, configurable
-- Audio cross-correlation via `libsndfile` + simple FFT in `bl_audio`
-- Timecode parsing from container metadata
-
-**Tests:**
-- Probe: multi-angle file → N video streams identified
-- Sync: audio cross-correlation finds correct offset
-- Angle switch: cutting angle 2 at t=10s produces correct segment
-- Flatten: multi-cam clip → single clip with correct angle choices
-- Export: multi-cam export produces correct angle sequence
-
-**Deliverables:**
-- `include/bl_timeline/multi_cam.{hpp,cpp}`
-- `src/ui/panels/preview/multi_cam_viewer.{hpp,cpp}`
-- Unit tests: `MultiCamClipTest.*`, `AudioSyncTest.*`
-- Offscreen UI tests: `MultiCamViewer.*`
-- Docs: user guide multi-cam workflow
+The full spec is carried in `PLAN_V3.0.md` §V3.0.1.
 
 ### V2.1.4 — Audio Pitch Compensation
 **Priority:** P1 | **Effort:** Medium | **Risk:** Medium
@@ -205,35 +179,12 @@ Design note in `PHASE5_DESIGN_NOTES.md`. Requires model changes.
 - Unit tests: `PitchCompensatorTest.*`
 - Docs: known limitations, settings reference
 
-### V2.1.5 — Online Resource Integration
-**Priority:** P2 | **Effort:** Medium | **Risk:** Low
+### V2.1.5 — Online Resource Integration (Deferred to v3.0)
+**Status:** Deferred. Adds network I/O, external API contracts, OAuth,
+download management, and licensing/ToS obligations; it should not gate an
+offline-verifiable v2.0 release.
 
-**Spec:**
-- Integrations with Pexels (video), Pixabay (video/images), Freesound (audio)
-- Browser-based auth via OAuth
-- Search UI in a dedicated panel (search bar + results grid)
-- Drag-and-drop from search results to media bin
-- License info displayed per asset
-- Download queue managed by `JobManager`
-
-**Architecture:**
-- `OnlineResourceProvider` interface — abstracts API calls
-- `PexelsProvider`, `PixabayProvider`, `FreesoundProvider` implementations
-- Each provider maps results to `MediaBinItem` format for drag-and-drop
-- OAuth token persistence in project settings
-- Download via `JobManager` with progress tracking
-
-**Tests:**
-- Provider: query returns expected result format
-- Auth: token refresh on expiry
-- Drag: search result → media bin creates valid `MediaBinItem`
-- Download: network error handled, resume supported
-
-**Deliverables:**
-- `include/bl_core/online_resources/` — provider interfaces
-- `src/core/online_resources/` — implementations
-- `src/ui/panels/online_resources.{hpp,cpp}` — search panel
-- Unit tests: `PexelsProviderTest.*`, `OnlineResourcesTest.*`
+The full spec is carried in `PLAN_V3.0.md` §V3.0.2.
 
 ### V2.1.6 — Auto-Subtitle Generation (Whisper/VOSK)
 **Priority:** P2 | **Effort:** Medium | **Risk:** Medium
@@ -503,8 +454,11 @@ All third-party dependencies are optional (`BL_BUILD_*` CMake options) with grac
 | V2.2 | 2.2.0 | ~16-24 weeks | Advanced capabilities |
 | V2.3 | 2.3.0 | ~4-6 weeks | Quality of life |
 
-**Total v2.0 effort:** ~32-46 weeks (all features, single developer)
-**Parallelizable:** Yes — plugin loading, online resources, and subtitle generation can proceed in parallel with core features.
+**Total v2.0 effort:** ~32-46 weeks (all features, single developer).
+Multi-cam and online resources are **not** in this total — they moved to
+`PLAN_V3.0.md`.
+**Parallelizable:** Yes — plugin loading and subtitle generation can proceed
+in parallel with core features.
 
 ---
 
@@ -513,11 +467,11 @@ All third-party dependencies are optional (`BL_BUILD_*` CMake options) with grac
 | v2 Feature | FEATURES.md Reference | ARCHITECTURE.md Section | PLAN_V2.md Priority |
 |-----------|----------------------|----------------------|-------------------|
 | Nested sequences (UI) | §32 nested compositions | §5.2, D2 | P0 |
-| Multi-cam | §108 | §18, §12 | P1 |
+| Multi-cam | §108 | §18, §12 | P1 (v3.0) |
 | Motion tracking | §109 | §18 | P1 |
 | Video stabilization | §110 | §18 | P1 |
 | OpenFX/frei0r/LADSPA | §113 | §10 | P0 |
-| Online resources | §112 | §18 | P2 |
+| Online resources | §112 | §18 | P2 (v3.0) |
 | Node-based grading | §77 | §18 | P2 |
 | OCIO color mgmt | §77 | §18 | P2 |
 | Auto-subtitles | §62 | §18 | P2 |
@@ -528,5 +482,5 @@ All third-party dependencies are optional (`BL_BUILD_*` CMake options) with grac
 
 ---
 
-*Last updated: 2026-11-27*
+*Last updated: 2026-12-06*
 *Consolidated from: PLAN_V2.md, PHASE5_DESIGN_NOTES.md, TODO_EDITING_TIMELINE.md*

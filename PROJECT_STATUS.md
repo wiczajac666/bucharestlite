@@ -218,11 +218,17 @@ tests, a green `ctest --preset linux-release`, doc updates and a commit.
 
 ## v2.0 (in progress)
 
-Plan and live task database: `PLAN_V2.0.md`, `docs/ORCHESTRATOR_STATE.md`.
+Plan and live task database: `PLAN_V2.0.md`, `PLAN_V3.0.md`,
+`docs/ORCHESTRATOR_STATE.md`.
 Current gate: **Gate V2.1 signed off** — the nested-sequence tabbed UI meets its
 acceptance criteria (`TimelineTabs.*`, tab persistence, `Ctrl+Tab`, breadcrumb).
 V2.1.2 frei0r loading, OpenFX filter hosting, V2.1.3 LADSPA audio inserts and
 V2.1.4 pitch compensation are wired and tested.
+
+**Deferred to v3.0** (`PLAN_V3.0.md`): the multi-cam workflow and the online
+resource integration (Pexels/Pixabay/Freesound). Multi-cam needs a new
+workflow layer (probe/sync/viewer/export); online resources add network, OAuth
+and licensing work. Neither should gate an offline-verifiable v2 release.
 
 - [x] **v2 foundation batch** — landed the current working tree after a green
   release gate (`linux-release`: **1092/1092**, 5 GL skips). Contents:
@@ -241,7 +247,8 @@ V2.1.4 pitch compensation are wired and tested.
     `ColorSpaceManager` (+ `ColorSettingsPanel`), both optional/standalone.
   - **Tracking & stabilization foundation** — `MotionTracker` and
     `StabilizationAnalyzer`/applier + tests; not yet in the render path.
-  - **Multi-cam model** — `MultiCamClip` angles/segments/`flatten`/JSON.
+  - **Multi-cam model** — `MultiCamClip` angles/segments/`flatten`/JSON; the
+    workflow itself is deferred to v3.0 (`PLAN_V3.0.md`).
   - **Titles** — `TitleTemplate` built-ins + dialog picker, `SvgTitle` loader
     and `TitleSpec` mapping.
   - **Auto-subtitles UI** — `File → Auto-Generate Subtitles…` dialog; the

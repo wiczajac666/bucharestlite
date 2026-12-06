@@ -4,9 +4,10 @@
 > The orchestrator is the only agent allowed to merge into `main`, runs the
 > automated tests, and keeps the task queue below current.
 >
-> **Last updated:** 2026-12-04
+> **Last updated:** 2026-12-06
 > **Current sprint:** v2.0 foundations — V2.1.1, V2.1.2 (frei0r + OpenFX),
 > V2.1.3 (LADSPA audio inserts) and V2.1.4 (pitch compensation) are done.
+> Multi-cam and online resources are **deferred to v3.0** (`PLAN_V3.0.md`).
 > **Gate discipline:** `ctest --preset linux-release` green before any merge.
 
 ---
@@ -45,9 +46,9 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
 | V2.1.2 frei0r adapter | Plugins | P0 | **Done** | — | `BL_BUILD_FREE0R` (default **OFF**) now loads at startup (`main.cpp`, before `MainWindow`), registers `frei0r.*` effects visible in the Inspector via `EffectRegistry::catalog()`, supports `BL_FREI0R_PATH` and `loadFrei0rEffectsFromDirectory()`, and is idempotent. Fixture-backed `Frei0rAdapterTest.*` (3) run only with the option ON. |
 | V2.1.2 OpenFX adapter | Plugins | P0 | **Done** | frei0r wiring | `BL_BUILD_OPENFX` (default **OFF**) hosts real OFX filter plugins: vendored BSD-3-Clause headers in `third_party/openfx/`, host-side property/image-effect/parameter suites, `.ofx.bundle`/directory/bare-binary discovery (`BL_OPENFX_PATH`, `OFX_PLUGIN_PATH`, standard `openfx` dirs), `openfx.*` registration in `EffectRegistry`, and BGRA↔RGBA render with double/integer/boolean params. Scope is CPU filters with 8-bit RGBA only — generators, transitions, GPU/OpenGL, overlays and multi-input effects are skipped, not faked. Fixture-backed `OpenFXAdapterTest.*` (3) run only with the option ON. |
 | V2.1.3 LADSPA adapter | Plugins | P3 | **Done** | — | `BL_BUILD_LADSPA` (default **OFF**) hosts real LADSPA mono/stereo inserts: vendored LGPL `ladspa.h` in `third_party/ladspa/`, `ladspa.<UniqueID>` registration, control ports as `ParamSpec` (`port_<index>`), and `AudioEffectChain` wired into both preview playback and export mixdown (before clip/track gain/pan). Discovery uses `BL_LADSPA_PATH`, `LADSPA_PATH` and the standard `ladspa` dirs; loads are idempotent. Surround layouts and audio generators are skipped, not faked. Fixture-backed `LadspaHostTest.*` (7) plus `Mixdown.LadspaInsertScalesClipAudio` run only with the option ON. |
-| V2.1.3 Multi-cam | Backend + Frontend | P1 | **Foundation** | — | `MultiCamClip` (angles, segments, `switchAngle`, `flatten`, JSON) only. No tests, no multi-stream probe, no sync, no viewer, no export. |
+| V2.1.3 Multi-cam | Backend + Frontend | P1 | **Deferred (v3.0)** | — | Moved to `PLAN_V3.0.md` §V3.0.1. Foundation only today: `MultiCamClip` (angles, segments, `switchAngle`, `flatten`, JSON) in `bl_timeline`, no tests/probe/sync/viewer/export. |
 | V2.1.4 Pitch compensation | Backend | P1 | **Done** | — | Streaming `PitchCompensator` + `PitchStretcher`, `ProjectSettings` toggle (default off, Fast/Quality tiers), preview + export wiring, Tools menu/undo, persistence, and 21 new tests. `BL_BUILD_RUBBERBAND` stays unwired (custom phase vocoder). |
-| V2.1.5 Online resources | Backend | P2 | **Not started** | — | Pexels/Pixabay/Freesound. |
+| V2.1.5 Online resources | Backend | P2 | **Deferred (v3.0)** | — | Moved to `PLAN_V3.0.md` §V3.0.2. Network/OAuth/licensing work should not gate the offline-verifiable v2 release. |
 | V2.1.6 Auto-subtitles | Backend + Frontend | P2 | **Beta (stub)** | — | `File → Auto-Generate Subtitles…` + `AutoSubtitleDialog` wired; `SubtitleGenerator` returns *unavailable* — no Whisper/VOSK backend. |
 | V2.2.1 Video stabilization | Backend | P1 | **Foundation** | motion tracking | Analyzer + applier + 4 tests; no compositor/UI integration. |
 | V2.2.2 Motion tracking | Backend | P1 | **Foundation** | — | `MotionTracker` + 4 tests; no preview UI, no data binding to effects. |
@@ -173,12 +174,14 @@ Only one builder sub-agent may run at a time (per `ORCHESTRATOR.md`).
   `LadspaHostTest.*` plus `Mixdown.LadspaInsertScalesClipAudio` (option ON
   only). Not hosted: surround layouts, >2 audio ports, audio generators.
 - **MainWindow teardown crash** — **fixed and regression-tested**.
-- Recommended next task: multi-cam (§V2.1.3) or the online-resource backend.
+- Recommended next task: close out the v2.2/v2.3 foundation items still listed below (stabilization/motion-tracking integration, OCIO panel reachability, title rendering). Multi-cam and online resources now live in `PLAN_V3.0.md`.
 
 ## Next Actions
 
 1. Run `linux-tsan` on the v2 batch and record the result here.
-2. Multi-cam: turn the `MultiCamClip` foundation into a usable workflow
-   (multi-stream probe, sync, viewer, export).
+2. Triage the remaining v2.2/v2.3 **Foundation/Beta** items:
+   stabilization applier, motion-tracking UI binding, OCIO panel entry point,
+   title/SVG rendering. Multi-cam and online resources are deferred to
+   `PLAN_V3.0.md`.
 3. LADSPA follow-ups: expose control outputs, add an audio-generator path if
    one is ever needed, and cover the preview feeder with a fixture test.
