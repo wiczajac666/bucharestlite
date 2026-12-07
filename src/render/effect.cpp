@@ -1,5 +1,6 @@
 #include <bl_render/effect.hpp>
 
+#include <bl_render/color_grade_graph.hpp>
 #include <bl_render/cube_lut.hpp>
 
 #include <algorithm>
@@ -688,6 +689,37 @@ public:
     }
 };
 
+// --- Color Grade (node-graph backed) ---
+
+class ColorGradeEffect : public IEffect {
+public:
+    std::string_view name() const override { return "color.grade"; }
+    std::string_view displayName() const override { return "Color Grade"; }
+    std::vector<ParamSpec> paramSpecs() const override {
+        return {
+            {"brightness", "Brightness", -1.0, 1.0, 0.0},
+            {"contrast", "Contrast", 0.0, 3.0, 1.0},
+            {"gamma", "Gamma", 0.1, 5.0, 1.0},
+            {"saturation", "Saturation", 0.0, 3.0, 1.0},
+            {"temperature", "Temperature", -1.0, 1.0, 0.0},
+        };
+    }
+    void apply(std::vector<uint8_t>& data, uint32_t width, uint32_t height,
+               uint32_t linesize, const nlohmann::json& params) override {
+        // The graph is the single implementation: build a one-node Correction
+        // graph and let ColorGradeGraph own the pixel math. This keeps the
+        // slider path and any future node-editor path identical.
+        ColorNode node;
+        node.id = "grade";
+        node.type = ColorNodeType::Correction;
+        node.name = "Color Grade";
+        node.params = params.is_object() ? params : nlohmann::json::object();
+        ColorGradeGraph graph;
+        graph.addNode(node);
+        graph.applyFrame(data, width, height, linesize);
+    }
+};
+
 // --- LUT (.cube) ---
 
 namespace {
@@ -766,6 +798,7 @@ void registerBuiltinEffectsTo(EffectRegistry& reg) {
     reg.registerEffect(std::make_unique<LevelsCurvesEffect>());
     reg.registerEffect(std::make_unique<CropEffect>());
     reg.registerEffect(std::make_unique<ColorWheelsEffect>());
+    reg.registerEffect(std::make_unique<ColorGradeEffect>());
     reg.registerEffect(std::make_unique<CubeLutEffect>());
 }
 

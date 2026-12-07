@@ -5,6 +5,7 @@
 #include <bl_core/time.hpp>
 #include <bl_render/compositor.hpp>
 #include <bl_render/media_decode_source.hpp>
+#include <bl_render/motion_tracker.hpp>
 #include <bl_timeline/nested_sequence.hpp>
 
 #include <memory>
@@ -46,6 +47,15 @@ public:
     PreviewEngine& operator=(const PreviewEngine&) = delete;
 
     Result<CompositorResult> runAt(const TimelineSnapshot& snapshot, Time t);
+
+    // Decodes `count` source frames for `mediaItemId`, starting at `start` and
+    // stepping by 1/fps. Frames are packed BGRA at `width` x `height`; frames
+    // that fail to decode are skipped. Used by motion tracking so analysis
+    // reads the source, not the already-composited (possibly corrected)
+    // preview.
+    TrackFrameSequence decodeSourceFrames(const std::string& mediaItemId,
+                                          Time start, int count, Rational fps,
+                                          uint32_t width, uint32_t height);
 
     // Drops open source handles and cached frames (e.g. after a project
     // change or media-bin mutation).

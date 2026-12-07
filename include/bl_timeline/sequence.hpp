@@ -127,6 +127,18 @@ struct Sequence {
         return audioTracks[t].setClipKeyframe(id, channel, at, value, interp);
     }
 
+    bool setClipKeyframesInVideoTrack(size_t t, const ClipId& id,
+                                      std::optional<KeyframeTrackSet> set) {
+        if (t >= videoTracks.size()) return false;
+        return videoTracks[t].setClipKeyframes(id, std::move(set));
+    }
+
+    bool setClipKeyframesInAudioTrack(size_t t, const ClipId& id,
+                                      std::optional<KeyframeTrackSet> set) {
+        if (t >= audioTracks.size()) return false;
+        return audioTracks[t].setClipKeyframes(id, std::move(set));
+    }
+
     bool removeClipKeyframeInVideoTrack(size_t t, const ClipId& id,
                                         KeyChannel channel, Time at) {
         if (t >= videoTracks.size()) return false;

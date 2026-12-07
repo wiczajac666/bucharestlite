@@ -24,4 +24,9 @@ SvgTitle loadSvgTitle(const std::string& path);
 // are accepted for future scaling hooks (currently unused).
 TitleSpec svgToTitleSpec(const SvgTitle& svg, double canvasW, double canvasH);
 
+// As above, but records `path` in `TitleSpec::svgPath` so the renderer can
+// rasterise the file. Paths are kept as strings (Qt-free model).
+TitleSpec svgToTitleSpec(const SvgTitle& svg, const std::string& path,
+                         double canvasW, double canvasH);
+
 } // namespace bl

@@ -254,6 +254,14 @@ Requires motion tracking as a prerequisite.
 - Unit tests: `MotionTrackerTest.*`
 - Dependency: OpenCV (optional, `BL_BUILD_OPENCV`)
 
+**Implementation status (v2.2):** shipped as a *translation-only, built-in SSD
+tracker* — no OpenCV dependency. `MotionTracker` tracks one region across
+decoded source frames; `motionTrackToKeyframes` converts the result to
+clip-relative `PosX`/`PosY` keyframes, the compositor honours those keyframes
+(plus `Scale`), and the Inspector has a Motion Tracking group that writes the
+track as one undo step. Multi-point/plane tracking, rotation/scale estimation
+and in-preview point selection remain future work.
+
 ### V2.2.3 — Node-Based Color Grading
 **Priority:** P2 | **Effort:** High | **Risk:** Medium
 
@@ -281,6 +289,14 @@ Requires motion tracking as a prerequisite.
 - `src/ui/panels/color/node_editor.{hpp,cpp}`
 - Unit tests: `ColorGradeGraphTest.*`
 - Dependencies: minimal, extends existing effect infrastructure
+
+**Implementation status (v2.2):** the graph is now the runtime grade: the
+built-in `color.grade` effect exposes brightness/contrast/gamma/saturation/
+temperature, `Correction` nodes apply all five, `Curve` nodes apply a
+piecewise-linear tone LUT, and `Custom` nodes delegate to a registered
+`IEffect` (excluding `color.grade` itself). The effect runs in preview and
+export through the normal effect chain. The **node-canvas editor**
+(`node_editor.*`) is not built; the graph/JSON model is ready for it.
 
 ### V2.2.4 — OCIO Color Management
 **Priority:** P2 | **Effort:** Medium | **Risk:** Low
@@ -371,6 +387,12 @@ Requires motion tracking as a prerequisite.
 - Template rendering: template spec → correct PNG output
 - Animation: animated titles render with correct timing
 
+**Implementation status (v2.2):** the catalog is grouped by category in the
+Title Editor picker, and template/id round-trip is covered. Built-in animation
+helpers (`TitleSpec::animation`) are preserved but **not evaluated** — titles
+are baked stills, so per-frame animation needs a title-clip renderer or
+keyframed transforms and remains out of scope for this batch.
+
 ---
 
 ## Cross-Cutting Concerns
@@ -381,7 +403,7 @@ Requires motion tracking as a prerequisite.
 | OpenFX loading | vendored OFX headers (`third_party/openfx`) | — |
 | frei0r loading | vendored frei0r headers (`third_party/frei0r`) | — |
 | LADSPA loading | vendored `ladspa.h` (`third_party/ladspa`) | — |
-| Motion tracking | OpenCV | `libxvid` |
+| Motion tracking | — | built-in SSD tracker (no OpenCV) |
 | Rubberband pitch | `librubberband` | — |
 | OCIO color mgmt | `libocio` | — |
 | Whisper subtitles | `whisper.cpp` | — |

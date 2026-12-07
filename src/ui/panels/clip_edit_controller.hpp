@@ -72,6 +72,9 @@ public:
 
     bool setKeyframe(int flatTrack, const ClipId& id, KeyChannel channel,
                      Time t, double value, Interpolation interp);
+    // Replaces the whole keyframe set as one undo step (bulk motion tracks).
+    bool setKeyframes(int flatTrack, const ClipId& id,
+                      std::optional<KeyframeTrackSet> keyframes);
     bool removeKeyframe(int flatTrack, const ClipId& id, KeyChannel channel,
                         Time t);
 

@@ -258,6 +258,15 @@ void MainWindow::buildDocks() {
     inspector = new QDockWidget(tr("Inspector"), this);
     inspector->setObjectName(QStringLiteral("InspectorDock"));
     inspectorPanel_ = new InspectorPanel(controller_, this);
+    // Motion tracking reads source frames through the preview decoder so it
+    // never chases its own keyframe correction.
+    inspectorPanel_->setSourceFrameProvider(
+        [this](const std::string& mediaId, bl::Time start, int count, int w,
+               int h) {
+            if (!previewPanel_) return bl::TrackFrameSequence{};
+            return previewPanel_->decodeSourceFrames(mediaId, start, count, w,
+                                                     h);
+        });
     inspector->setWidget(inspectorPanel_);
     addDockWidget(Qt::RightDockWidgetArea, inspector);
 

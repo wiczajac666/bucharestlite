@@ -357,6 +357,19 @@ int PreviewPanel::preRenderRange(bl::Time start, bl::Time end) {
     return cached;
 }
 
+bl::TrackFrameSequence PreviewPanel::decodeSourceFrames(
+    const std::string& mediaItemId, bl::Time start, int count, int width,
+    int height) {
+    bl::TrackFrameSequence empty;
+    if (!engine_ || width <= 0 || height <= 0) return empty;
+    const bl::Rational fps = engineFps_.num > 0
+                                 ? engineFps_
+                                 : bl::Rational{24000, 1001};
+    return engine_->decodeSourceFrames(
+        mediaItemId, start, count, fps, static_cast<uint32_t>(width),
+        static_cast<uint32_t>(height));
+}
+
 void PreviewPanel::updateTimecode() {
     timecodeLabel_->setText(formatTimecode(transport_.playhead(),
                                            transport_.duration(),

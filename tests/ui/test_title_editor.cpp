@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QImage>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QSlider>
 #include <QSpinBox>
 #include <QTemporaryDir>
@@ -142,6 +143,66 @@ TEST(TitleRenderer, AnchorMovesTextBlock) {
     EXPECT_LT(ca.second, cb.second);
 }
 
+TEST(TitleRenderer, SvgArtworkIsRendered) {
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString path = QDir(dir.path()).filePath(QStringLiteral("art.svg"));
+    {
+        QFile f(path);
+        ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+        // 2:1 artwork on a 16:9 canvas: aspect-fit leaves bars top/bottom.
+        f.write("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" "
+                "height=\"50\"><rect width=\"100\" height=\"50\" "
+                "fill=\"#ff0000\"/></svg>");
+    }
+
+    TitleSpec spec;
+    spec.text.clear();
+    spec.svgPath = path.toStdString();
+    const QImage img = renderTitleImage(spec, 320, 180);
+    ASSERT_FALSE(img.isNull());
+    EXPECT_GT(opaquePixels(img), 0);
+
+    // Aspect fit: the 2:1 art is 320x160 centred, so the top row stays
+    // transparent and the centre is opaque red.
+    EXPECT_EQ(qAlpha(img.pixel(160, 2)), 0);
+    const QRgb centre = img.pixel(160, 90);
+    EXPECT_GT(qAlpha(centre), 200);
+    EXPECT_GT(qRed(centre), 200);
+    EXPECT_LT(qGreen(centre), 80);
+}
+
+TEST(TitleRenderer, MissingSvgFallsBackToText) {
+    TitleSpec spec;
+    spec.text = "Still here";
+    spec.fontSizePx = 80.0;
+    spec.svgPath = "/tmp/opencode/definitely_missing_title.svg";
+    const QImage img = renderTitleImage(spec, 320, 180);
+    ASSERT_FALSE(img.isNull());
+    EXPECT_GT(opaquePixels(img), 0);
+}
+
+TEST(TitleEditorDialog, SvgAndAnimationRoundTrip) {
+    bl::ui::TitleEditorDialog dialog;
+    TitleSpec spec;
+    spec.text = "Hello";
+    spec.svgPath = "/tmp/art.svg";
+    spec.animation = "fade_in";
+    dialog.setSpec(spec);
+
+    const TitleSpec back = dialog.spec();
+    EXPECT_EQ(back.svgPath, spec.svgPath);
+    EXPECT_EQ(back.animation, spec.animation);
+
+    auto* clear =
+        dialog.findChild<QPushButton*>(QStringLiteral("titleSvgClear"));
+    ASSERT_NE(clear, nullptr);
+    clear->click();
+    EXPECT_TRUE(dialog.spec().svgPath.empty());
+    // Animation is a model field, not an SVG control: clearing must keep it.
+    EXPECT_EQ(dialog.spec().animation, spec.animation);
+}
+
 TEST(TitleRenderer, SavePngWritesReadableFile) {
     QTemporaryDir dir;
     ASSERT_TRUE(dir.isValid());
@@ -218,6 +279,27 @@ TEST(TitleEditorDialog, WidgetEditsFlowIntoSpec) {
     EXPECT_EQ(spec.align, TitleAlign::Right);
     EXPECT_DOUBLE_EQ(spec.fontSizePx, 120.0);
     EXPECT_NEAR(spec.anchorX, 0.2, 1e-9);
+}
+
+TEST(TitleEditorDialog, TemplatePickerListsEveryTemplate) {
+    bl::ui::TitleEditorDialog dialog;
+    auto* combo =
+        dialog.findChild<QComboBox*>(QStringLiteral("titleTemplate"));
+    ASSERT_NE(combo, nullptr);
+
+    for (const bl::TitleTemplate& tmpl : bl::titleTemplates()) {
+        bool found = false;
+        for (int i = 0; i < combo->count(); ++i) {
+            if (combo->itemData(i).toString().toStdString() == tmpl.id) {
+                found = true;
+                // The label carries the category for readability.
+                EXPECT_NE(combo->itemText(i).toStdString().find(tmpl.category),
+                          std::string::npos);
+                break;
+            }
+        }
+        EXPECT_TRUE(found) << "missing template: " << tmpl.id;
+    }
 }
 
 TEST(TitleEditorDialog, DurationAndCanvasSize) {

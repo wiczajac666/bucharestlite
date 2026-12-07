@@ -13,7 +13,10 @@
 #include <QTableWidget>
 #include <QWidget>
 
+#include <bl_render/motion_tracker.hpp>
 #include <bl_timeline/clip.hpp>
+
+#include <functional>
 
 class QCheckBox;
 class QLineEdit;
@@ -45,6 +48,13 @@ public:
     // Adds a LUT (.cube) effect to the selected clip, sourced from `path`.
     void addCubeLutEffect(const QString& path);
 
+    // Supplies source frames for motion tracking. The provider receives the
+    // media item id, the source start time, frame count and requested frame
+    // size. MainWindow wires this to the preview engine's decoder.
+    using SourceFrameProvider = std::function<bl::TrackFrameSequence(
+        const std::string&, bl::Time, int, int, int)>;
+    void setSourceFrameProvider(SourceFrameProvider provider);
+
     // Test helpers.
     bool hasClip() const { return currentFlat_.has_value(); }
     bool isPlaceholderShown() const;
@@ -69,6 +79,7 @@ private:
     QWidget* buildAudioSection(QWidget* parent);
     QWidget* buildColorSection(QWidget* parent);
     QWidget* buildKeyframeSection(QWidget* parent);
+    QWidget* buildMotionTrackingSection(QWidget* parent);
     QWidget* buildEffectSection(QWidget* parent);
     QWidget* buildMaskSection(QWidget* parent);
 
@@ -83,6 +94,7 @@ private:
     void onAddKeyframe();
     void onRemoveKeyframe();
     void onKeyframeCellChanged(int row, int column);
+    void onAnalyzeMotion();
     void onRemoveEffect();
     void onReorderEffectUp();
     void onReorderEffectDown();
@@ -146,6 +158,16 @@ private:
     QTableWidget* keyframeTable_{nullptr};
     QPushButton* keyframeAdd_{nullptr};
     QPushButton* keyframeRemove_{nullptr};
+
+    // Motion tracking (region is entered in sequence pixels).
+    QSpinBox* motionX_{nullptr};
+    QSpinBox* motionY_{nullptr};
+    QSpinBox* motionW_{nullptr};
+    QSpinBox* motionH_{nullptr};
+    QSpinBox* motionFrames_{nullptr};
+    QPushButton* motionAnalyze_{nullptr};
+    QLabel* motionStatus_{nullptr};
+    SourceFrameProvider sourceFrames_;
 
     // Effects.
     QListWidget* effectList_{nullptr};

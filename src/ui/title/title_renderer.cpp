@@ -4,9 +4,11 @@
 
 #include <QColor>
 #include <QDateTime>
+#include <QDebug>
 #include <QDir>
 #include <QFont>
 #include <QFontMetricsF>
+#include <QImageReader>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPen>
@@ -67,6 +69,43 @@ QImage renderTitleImage(const TitleSpec& specIn, int width, int height) {
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setRenderHint(QPainter::TextAntialiasing, true);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+
+    // SVG artwork is drawn first, under the text and its background. Qt loads
+    // SVG through its image-format plugin (libqsvg), so no Qt6::Svg link is
+    // required. A missing/broken file degrades to the text-only title.
+    if (!spec.svgPath.empty()) {
+        QImageReader reader(QString::fromStdString(spec.svgPath));
+        reader.setAutoTransform(true);
+        // Rasterise the vector at the largest size that fits while preserving
+        // its aspect ratio. QImageReader's SVG handler honours the requested
+        // size but stretches to it, so the target must already have the
+        // artwork's aspect. `size()` reports the SVG's intrinsic size.
+        const QSize intrinsic = reader.size();
+        if (intrinsic.isValid() && intrinsic.width() > 0 &&
+            intrinsic.height() > 0) {
+            const double s =
+                std::min(width / static_cast<double>(intrinsic.width()),
+                         height / static_cast<double>(intrinsic.height()));
+            const int targetW =
+                std::max(1, static_cast<int>(std::lround(intrinsic.width() * s)));
+            const int targetH =
+                std::max(1, static_cast<int>(std::lround(intrinsic.height() * s)));
+            reader.setScaledSize(QSize(targetW, targetH));
+        }
+        const QImage svg = reader.read();
+        if (svg.isNull()) {
+            qWarning("title: could not render SVG '%s': %s",
+                     spec.svgPath.c_str(),
+                     qPrintable(reader.errorString()));
+        } else {
+            // The image is already the right size; centre it.
+            const QRectF dst((width - svg.width()) / 2.0,
+                             (height - svg.height()) / 2.0, svg.width(),
+                             svg.height());
+            painter.drawImage(dst, svg);
+        }
+    }
 
     const double pad = spec.paddingPx * scale;
     if (spec.backgroundEnabled) {

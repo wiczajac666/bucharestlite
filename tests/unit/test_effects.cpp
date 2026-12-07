@@ -34,8 +34,9 @@ TEST_F(EffectsTest, RegistryLookup) {
     EXPECT_NE(reg.find("crop"), nullptr);
     EXPECT_NE(reg.find("color_wheels"), nullptr);
     EXPECT_NE(reg.find("lut.cube"), nullptr);
+    EXPECT_NE(reg.find("color.grade"), nullptr);
     EXPECT_EQ(reg.find("nonexistent"), nullptr);
-    EXPECT_EQ(reg.count(), 11u);
+    EXPECT_EQ(reg.count(), 12u);
 }
 
 TEST_F(EffectsTest, BoxBlurAveragesPixels) {
@@ -106,18 +107,19 @@ TEST_F(EffectsTest, Transform2DIdentityIsNoop) {
 TEST_F(EffectsTest, CatalogListsRegisteredEffects) {
     auto& reg = EffectRegistry::instance();
     const auto names = reg.catalog();
-    ASSERT_EQ(names.size(), 11u);
+    ASSERT_EQ(names.size(), 12u);
     EXPECT_EQ(names[0], "blur.box");
     EXPECT_EQ(names[1], "brightness_contrast_gamma");
     EXPECT_EQ(names[2], "chroma_key");
-    EXPECT_EQ(names[3], "color_wheels");
-    EXPECT_EQ(names[4], "crop");
-    EXPECT_EQ(names[5], "greyscale");
-    EXPECT_EQ(names[6], "hue_saturation");
-    EXPECT_EQ(names[7], "levels_curves");
-    EXPECT_EQ(names[8], "lut.cube");
-    EXPECT_EQ(names[9], "sharpen");
-    EXPECT_EQ(names[10], "transform_2d");
+    EXPECT_EQ(names[3], "color.grade");
+    EXPECT_EQ(names[4], "color_wheels");
+    EXPECT_EQ(names[5], "crop");
+    EXPECT_EQ(names[6], "greyscale");
+    EXPECT_EQ(names[7], "hue_saturation");
+    EXPECT_EQ(names[8], "levels_curves");
+    EXPECT_EQ(names[9], "lut.cube");
+    EXPECT_EQ(names[10], "sharpen");
+    EXPECT_EQ(names[11], "transform_2d");
 }
 
 TEST_F(EffectsTest, ClipEffectDisplaysResolvesNamesAndKeepsOrder) {

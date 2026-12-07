@@ -7,6 +7,8 @@
 #include <QDialog>
 #include <QImage>
 
+#include <string>
+
 class QCheckBox;
 class QComboBox;
 class QFontComboBox;
@@ -74,10 +76,20 @@ private:
     QSpinBox* durationSpin_{nullptr};
     QWidget* durationRow_{nullptr};
     QLabel* previewLabel_{nullptr};
+    QLabel* svgPathLabel_{nullptr};
+    QPushButton* svgImportButton_{nullptr};
+    QPushButton* svgClearButton_{nullptr};
 
     TitleColor textColor_{255, 255, 255, 255};
     TitleColor bgColor_{0, 0, 0, 180};
     TitleColor outlineColor_{0, 0, 0, 255};
+
+    // Fields that are not widget-backed but must survive a setSpec → spec()
+    // round-trip (and template selection).
+    std::string animation_;
+    std::string svgPath_;
+
+    void refreshSvgLabel();
 };
 
 } // namespace bl::ui

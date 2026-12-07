@@ -131,6 +131,12 @@ public slots:
     int preRenderRange(bl::Time start, bl::Time end);
     void invalidateRenderCache();
 
+    // Decodes source frames at the current sequence fps for the motion tracker
+    // (packed BGRA at width x height). Empty when the engine is not ready.
+    bl::TrackFrameSequence decodeSourceFrames(const std::string& mediaItemId,
+                                              bl::Time start, int count,
+                                              int width, int height);
+
 private slots:
     void onTimerTick();
     void onProjectChanged();

@@ -127,4 +127,11 @@ TitleSpec svgToTitleSpec(const SvgTitle& svg, double canvasW, double canvasH) {
     return spec;
 }
 
+TitleSpec svgToTitleSpec(const SvgTitle& svg, const std::string& path,
+                         double canvasW, double canvasH) {
+    TitleSpec spec = svgToTitleSpec(svg, canvasW, canvasH);
+    spec.svgPath = path;
+    return spec;
+}
+
 } // namespace bl

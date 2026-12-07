@@ -164,6 +164,18 @@ video underneath shows through). Titles are created from `File → Add Title…`
   the new text's first line, while a clip already on the timeline keeps the label
   it was created with. A title is only offered this action when it actually has
   a stored design.
+- **Templates.** The **Template** picker lists the built-in catalog grouped by
+  category (separators plus `Category — Name` labels). Choosing one fills every
+  field and re-renders the preview; template ids are stable across releases.
+  Template animation presets are stored but not evaluated — a title is a baked
+  still, so use clip fades/transforms on the timeline for motion.
+- **SVG artwork.** **Import SVG…** lets you pick an SVG file; it is drawn
+  aspect-fit and centred *under* the text (background rectangle, text outline
+  and text render on top). **Clear SVG** removes it. The image is baked into
+  the title PNG when you accept, so moving or deleting the source file later
+  does not break the title. SVG support uses your Qt installation's SVG image
+  plugin (`qt6-svg-plugins` on most Linux distributions); if the file cannot be
+  read, the title renders text-only and a warning is logged.
 - **Where it lives.** The rendered PNG is written to the Bucharest Lite data
   directory (see `titleOutputDirectory()`), and the title's design is also saved
   in the project file (`extensions["titles"]`, keyed by the media id) so it
@@ -296,6 +308,11 @@ JSON field when it has no numeric sliders).
   supported (3D sampled with trilinear interpolation, `DOMAIN_MIN`/`DOMAIN_MAX`
   honoured). The file is read once and cached; the effect's params JSON shows
   the `path`, so it can be re-pointed by editing that field.
+- **Color Grade.** `Add… → Color Grade` adds a primary-correction effect with
+  **Brightness** (−1..1), **Contrast** (0..3), **Gamma** (0.1..5),
+  **Saturation** (0..3) and **Temperature** (−1 cool .. +1 warm, neutral 0).
+  Defaults are identity. It is backed by the same `ColorGradeGraph` engine used
+  by the node-grade model, so it renders in preview and export identically.
 - **Color Wheels.** `Add… → Color Wheels` adds a per-channel lift / gamma /
   gain grade (nine sliders). Defaults are identity; use it for shadow lift,
   highlight roll-off and midtone gamma. **Levels / Curves** handles tonal
@@ -329,6 +346,31 @@ JSON field when it has no numeric sliders).
   plugins and audio generators are ignored. Plugins are shared libraries, so
   only point this at effects you trust. The default build has no LADSPA
   support.
+
+## Motion Tracking
+
+The Inspector's **Motion Tracking** group turns a tracked region into position
+keyframes, which is what most "stabilise this object" or "follow this feature"
+workflows need.
+
+1. Select a video clip on the timeline.
+2. Set the **Region** X/Y/Width/Height (in project pixels) around a feature with
+   visible contrast — a face edge, a sign, a corner. Keep it small enough to be
+   distinctive; 32–96 px is a good starting point.
+3. Set **Frames** (how many source frames to analyse from the clip's source in
+   point) and click **Analyze**. The status line reports the sample count and
+   average confidence.
+4. On success the clip gets `PosX`/`PosY` keyframes as **one undo step**. They
+   appear in the Keyframes table (channel `PosX` / `PosY`) and can be edited or
+   deleted like any other keyframe. The compositor applies them to the clip
+   before its effects, so the correction is visible in preview and export.
+
+The tracker is translation-only and tracks a single region; it does not estimate
+rotation or scale, and there is no in-preview handles overlay yet. Analysis
+reads the clip's *source* frames (not the composited preview), so re-running a
+track cannot chase its own previous correction. On success the generated tracks
+replace any existing `PosX`/`PosY` keyframes while opacity/scale/other keyframes
+are kept; undo restores the previous set.
 
 ## Masks (roto)
 

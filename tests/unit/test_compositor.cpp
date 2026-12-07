@@ -1,5 +1,6 @@
 #include <bl_render/compositor.hpp>
 #include <bl_render/effect.hpp>
+#include <bl_timeline/keyframes.hpp>
 #include <bl_timeline/timeline.hpp>
 
 #include <gtest/gtest.h>
@@ -109,6 +110,32 @@ public:
     }
 };
 
+// One white pixel at x=0 on an opaque black frame, so a translation is easy
+// to see.
+class MarkerProvider : public IDecodeProvider {
+public:
+    bl::Result<Frame> getFrame(const std::string&, Time, uint32_t width,
+                               uint32_t height) override {
+        Frame f;
+        f.type = Frame::Type::Video;
+        f.width = width;
+        f.height = height;
+        f.linesize = width * 4;
+        f.dataSize = width * height * 4;
+        f.data = new uint8_t[f.dataSize]();
+        for (uint32_t y = 0; y < height; ++y) {
+            uint8_t* row = f.data + y * f.linesize;
+            for (uint32_t x = 0; x < width; ++x) {
+                row[x * 4 + 3] = 255;
+            }
+        }
+        f.data[0] = 255;
+        f.data[1] = 255;
+        f.data[2] = 255;
+        return bl::Result<Frame>::ok(std::move(f));
+    }
+};
+
 struct CompositorTest : ::testing::Test {
     void SetUp() override {
         bl::EffectRegistry::instance().clear();
@@ -171,6 +198,42 @@ TEST_F(CompositorTest, SingleClipFullyCovers) {
         EXPECT_EQ(result->data[x * 4 + 2], 255u);  // R
         EXPECT_EQ(result->data[x * 4 + 3], 255u);  // A
     }
+}
+
+TEST_F(CompositorTest, PositionKeyframesTranslateLayer) {
+    Sequence seq;
+    seq.settings.width = 4;
+    seq.settings.height = 1;
+
+    VideoTrack track("V1");
+    Clip clip;
+    clip.id = "c1";
+    clip.source.mediaItemId = "marker.mp4";
+    clip.source.sourceIn = frame(0);
+    clip.source.sourceOut = frame(10);
+    clip.timelineStart = frame(0);
+    clip.timelineDuration = dur(10);
+    // Push the picture one pixel to the right.
+    bl::KeyframeTrackSet keys;
+    keys.ensure(bl::KeyChannel::PosX).set(frame(0), 1.0,
+                                          bl::Interpolation::Linear);
+    clip.keyframes = keys;
+    track.addClip(clip);
+    seq.videoTracks.push_back(std::move(track));
+
+    TimelineSnapshot snap(std::move(seq));
+    auto comp = Compositor::create({4, 1});
+    ASSERT_TRUE(comp.ok());
+
+    MarkerProvider provider;
+    auto result = comp->renderFrame(snap, frame(5), provider);
+    ASSERT_TRUE(result.ok()) << result.message();
+
+    // The source white pixel at x=0 lands at x=1; x=0 becomes transparent.
+    EXPECT_EQ(result->data[0 * 4 + 3], 0u);
+    EXPECT_EQ(result->data[1 * 4 + 0], 255u);
+    EXPECT_EQ(result->data[1 * 4 + 1], 255u);
+    EXPECT_EQ(result->data[1 * 4 + 2], 255u);
 }
 
 TEST_F(CompositorTest, TwoTrackAlphaBlend) {

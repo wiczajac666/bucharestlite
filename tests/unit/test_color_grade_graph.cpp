@@ -1,4 +1,5 @@
 #include <bl_render/color_grade_graph.hpp>
+#include <bl_render/effect.hpp>
 
 #include <nlohmann/json.hpp>
 
@@ -112,6 +113,94 @@ TEST(ColorGradeGraphTest, Validate) {
     g2.addNode(ColorNode{"a", ColorNodeType::Source, "A"});
     // manually push invalid edge impossible via public API; check hasCycle false on single node
     EXPECT_TRUE(g2.validate());
+}
+
+namespace {
+
+// One BGRA pixel.
+std::vector<uint8_t> bgra(uint8_t b, uint8_t g, uint8_t r, uint8_t a = 255) {
+    return {b, g, r, a};
+}
+
+} // namespace
+
+TEST(ColorGradeGraphTest, SaturationZeroProducesGrey) {
+    auto px = bgra(0, 0, 255);  // red
+    ColorNode node{"n", ColorNodeType::Correction, "N", false};
+    node.params = {{"saturation", 0.0}};
+    node.apply(px, 1, 1, 4, node.params);
+
+    EXPECT_EQ(px[0], px[1]);
+    EXPECT_EQ(px[1], px[2]);
+    EXPECT_LT(px[2], 255);
+}
+
+TEST(ColorGradeGraphTest, TemperatureWarmsAndCools) {
+    auto warm = bgra(128, 128, 128);
+    ColorNode node{"n", ColorNodeType::Correction, "N", false};
+    node.params = {{"temperature", 1.0}};
+    node.apply(warm, 1, 1, 4, node.params);
+    EXPECT_GT(warm[2], 128);  // red up
+    EXPECT_LT(warm[0], 128);  // blue down
+
+    auto cool = bgra(128, 128, 128);
+    node.params = {{"temperature", -1.0}};
+    node.apply(cool, 1, 1, 4, node.params);
+    EXPECT_LT(cool[2], 128);
+    EXPECT_GT(cool[0], 128);
+}
+
+TEST(ColorGradeGraphTest, CurveMapsTones) {
+    auto px = bgra(128, 128, 128);
+    ColorNode node{"n", ColorNodeType::Curve, "N", false};
+    node.params = {{"points", nlohmann::json::array(
+                                  {nlohmann::json::array({0.0, 0.0}),
+                                   nlohmann::json::array({0.5, 1.0}),
+                                   nlohmann::json::array({1.0, 1.0})})}};
+    node.apply(px, 1, 1, 4, node.params);
+    EXPECT_GT(px[0], 200);
+    EXPECT_EQ(px[0], px[1]);
+    EXPECT_EQ(px[1], px[2]);
+}
+
+TEST(ColorGradeGraphTest, ApplyFrameRunsEveryNodeTypeInOrder) {
+    ColorGradeGraph graph;
+    ColorNode correction{"c", ColorNodeType::Correction, "C"};
+    correction.params = {{"brightness", 0.5}};
+    ColorNode curve{"k", ColorNodeType::Curve, "K"};
+    curve.params = {{"points", nlohmann::json::array(
+                                  {nlohmann::json::array({0.0, 0.0}),
+                                   nlohmann::json::array({1.0, 0.0})})}};
+    graph.addNode(correction);
+    graph.addNode(curve);
+    graph.addEdge("c", "k");
+
+    auto px = bgra(20, 20, 20);
+    graph.applyFrame(px, 1, 1, 4);
+    // Brightness lifts first, then the curve flattens to black.
+    EXPECT_EQ(px[0], 0);
+    EXPECT_EQ(px[1], 0);
+    EXPECT_EQ(px[2], 0);
+}
+
+TEST(ColorGradeEffectTest, RegisteredWithParamSpecs) {
+    bl::IEffect* fx = bl::EffectRegistry::instance().find("color.grade");
+    ASSERT_NE(fx, nullptr);
+    EXPECT_EQ(fx->displayName(), "Color Grade");
+    const auto specs = fx->paramSpecs();
+    EXPECT_EQ(specs.size(), 5u);
+    EXPECT_EQ(specs[0].key, "brightness");
+    EXPECT_EQ(specs[3].key, "saturation");
+}
+
+TEST(ColorGradeEffectTest, AppliesParams) {
+    bl::IEffect* fx = bl::EffectRegistry::instance().find("color.grade");
+    ASSERT_NE(fx, nullptr);
+    auto px = bgra(100, 100, 100);
+    fx->apply(px, 1, 1, 4, {{"brightness", 0.5}});
+    EXPECT_GT(px[0], 100);
+    EXPECT_EQ(px[0], px[1]);
+    EXPECT_EQ(px[1], px[2]);
 }
 
 TEST(ColorGradeGraphTest, JsonRoundTrip) {

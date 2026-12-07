@@ -651,6 +651,18 @@ public:
         return true;
     }
 
+    // Replaces the whole keyframe set for a clip (used by bulk operations such
+    // as applying a motion track). Returns false when the clip is missing or
+    // the set is unchanged.
+    bool setClipKeyframes(const ClipId& id,
+                          std::optional<KeyframeTrackSet> keyframes) {
+        auto idx = findClipById(id);
+        if (!idx) return false;
+        if (clips_[*idx].keyframes == keyframes) return false;
+        clips_[*idx].keyframes = std::move(keyframes);
+        return true;
+    }
+
     bool removeClipKeyframe(const ClipId& id, KeyChannel channel, Time t) {
         auto idx = findClipById(id);
         if (!idx) return false;

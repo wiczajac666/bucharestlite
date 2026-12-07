@@ -6,6 +6,8 @@
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QFont>
 #include <QFontComboBox>
 #include <QFormLayout>
@@ -16,6 +18,7 @@
 #include <QPushButton>
 #include <QSlider>
 #include <QSpinBox>
+#include <QStringList>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -60,10 +63,25 @@ void TitleEditorDialog::buildUi() {
     auto* templateCombo = new QComboBox(this);
     templateCombo->setObjectName(QStringLiteral("titleTemplate"));
     templateCombo->addItem(tr("(custom)"), QString());
-    for (const auto& tmpl : bl::titleTemplates()) {
-        templateCombo->addItem(
-            QString::fromStdString(tmpl.name),
-            QString::fromStdString(tmpl.id));
+    {
+        // Group the catalog by category with separators; the label carries the
+        // category so the list stays readable when the popup is narrow. The
+        // catalog is not required to be category-contiguous, so build the
+        // ordered group list first.
+        QStringList categories;
+        for (const auto& tmpl : bl::titleTemplates()) {
+            const QString category = QString::fromStdString(tmpl.category);
+            if (!categories.contains(category)) categories << category;
+        }
+        for (const QString& category : categories) {
+            templateCombo->insertSeparator(templateCombo->count());
+            for (const auto& tmpl : bl::titleTemplates()) {
+                if (QString::fromStdString(tmpl.category) != category) continue;
+                templateCombo->addItem(category + QStringLiteral(" — ") +
+                                           QString::fromStdString(tmpl.name),
+                                       QString::fromStdString(tmpl.id));
+            }
+        }
     }
     form->addRow(tr("Template"), templateCombo);
     connect(templateCombo, &QComboBox::currentIndexChanged, this,
@@ -73,6 +91,37 @@ void TitleEditorDialog::buildUi() {
                 const auto* tmpl = bl::findTitleTemplate(id.toStdString());
                 if (tmpl) setSpec(tmpl->spec);
             });
+
+    // Optional SVG artwork. The renderer aspect-fits it under the text layer.
+    auto* svgRow = new QWidget(this);
+    auto* svgLayout = new QHBoxLayout(svgRow);
+    svgLayout->setContentsMargins(0, 0, 0, 0);
+    svgPathLabel_ = new QLabel(tr("None"), svgRow);
+    svgPathLabel_->setObjectName(QStringLiteral("titleSvgPath"));
+    svgPathLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    svgImportButton_ = new QPushButton(tr("Import SVG..."), svgRow);
+    svgImportButton_->setObjectName(QStringLiteral("titleSvgImport"));
+    svgClearButton_ = new QPushButton(tr("Clear"), svgRow);
+    svgClearButton_->setObjectName(QStringLiteral("titleSvgClear"));
+    svgLayout->addWidget(svgPathLabel_, 1);
+    svgLayout->addWidget(svgImportButton_);
+    svgLayout->addWidget(svgClearButton_);
+    form->addRow(tr("SVG"), svgRow);
+
+    connect(svgImportButton_, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getOpenFileName(
+            this, tr("Import SVG"), QString(),
+            tr("SVG files (*.svg);;All Files (*)"));
+        if (path.isEmpty()) return;
+        svgPath_ = path.toStdString();
+        refreshSvgLabel();
+        updatePreview();
+    });
+    connect(svgClearButton_, &QPushButton::clicked, this, [this] {
+        svgPath_.clear();
+        refreshSvgLabel();
+        updatePreview();
+    });
 
     textEdit_ = new QPlainTextEdit(this);
     textEdit_->setObjectName(QStringLiteral("titleText"));
@@ -194,6 +243,9 @@ void TitleEditorDialog::setCanvasSize(int width, int height) {
 
 void TitleEditorDialog::setSpec(const TitleSpec& specIn) {
     const TitleSpec spec = clampTitleSpec(specIn);
+    animation_ = spec.animation;
+    svgPath_ = spec.svgPath;
+    refreshSvgLabel();
     textEdit_->setPlainText(QString::fromStdString(spec.text));
     fontCombo_->setCurrentFont(QFont(QString::fromStdString(spec.fontFamily)));
     sizeSpin_->setValue(static_cast<int>(std::lround(spec.fontSizePx)));
@@ -235,7 +287,19 @@ TitleSpec TitleEditorDialog::specFromWidgets() const {
     spec.paddingPx = static_cast<double>(paddingSpin_->value());
     spec.outlinePx = static_cast<double>(outlineSpin_->value());
     spec.outlineColor = outlineColor_;
+    spec.animation = animation_;
+    spec.svgPath = svgPath_;
     return spec;
+}
+
+void TitleEditorDialog::refreshSvgLabel() {
+    if (!svgPathLabel_) return;
+    if (svgPath_.empty()) {
+        svgPathLabel_->setText(tr("None"));
+        return;
+    }
+    svgPathLabel_->setText(
+        QFileInfo(QString::fromStdString(svgPath_)).fileName());
 }
 
 TitleSpec TitleEditorDialog::spec() const {

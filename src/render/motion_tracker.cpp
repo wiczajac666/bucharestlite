@@ -142,4 +142,24 @@ MotionTrack MotionTracker::track(const std::vector<std::vector<uint8_t>>& frames
     return result;
 }
 
+KeyframeTrackSet motionTrackToKeyframes(const MotionTrack& track, Rational fps) {
+    KeyframeTrackSet set;
+    if (track.points.empty() || fps.num <= 0 || fps.den <= 0) return set;
+
+    const double fpsValue =
+        static_cast<double>(fps.num) / static_cast<double>(fps.den);
+    const double baseX = track.points.front().x;
+    const double baseY = track.points.front().y;
+
+    KeyframeTrack& posX = set.ensure(KeyChannel::PosX);
+    KeyframeTrack& posY = set.ensure(KeyChannel::PosY);
+    for (size_t i = 0; i < track.points.size(); ++i) {
+        const Time t = Time::fromSeconds(static_cast<double>(i) / fpsValue, fps);
+        // Correction: keep the first sample fixed on screen.
+        posX.set(t, baseX - track.points[i].x, Interpolation::Linear);
+        posY.set(t, baseY - track.points[i].y, Interpolation::Linear);
+    }
+    return set;
+}
+
 } // namespace bl

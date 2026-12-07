@@ -211,6 +211,20 @@ public:
             clipId, channel, at, value, interp);
     }
 
+    bool setClipKeyframesInVideoTrack(size_t trackIndex, const ClipId& clipId,
+                                      std::optional<KeyframeTrackSet> set) {
+        if (trackIndex >= sequence_.videoTracks.size()) return false;
+        return sequence_.videoTracks[trackIndex].setClipKeyframes(
+            clipId, std::move(set));
+    }
+
+    bool setClipKeyframesInAudioTrack(size_t trackIndex, const ClipId& clipId,
+                                      std::optional<KeyframeTrackSet> set) {
+        if (trackIndex >= sequence_.audioTracks.size()) return false;
+        return sequence_.audioTracks[trackIndex].setClipKeyframes(
+            clipId, std::move(set));
+    }
+
     bool removeClipKeyframeInVideoTrack(size_t trackIndex,
                                         const ClipId& clipId,
                                         KeyChannel channel, Time at) {

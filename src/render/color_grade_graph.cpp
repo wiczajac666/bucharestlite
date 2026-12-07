@@ -1,23 +1,37 @@
 #include <bl_render/color_grade_graph.hpp>
 
+#include <bl_render/effect.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <queue>
 #include <set>
+#include <utility>
+#include <vector>
 
 namespace bl {
 
 namespace {
-void applyBcgCorrection(std::vector<uint8_t>& data, uint32_t width, uint32_t height,
-                        uint32_t linesize, const nlohmann::json& params) {
+
+// Applies brightness/contrast/gamma (through a LUT), then temperature and
+// saturation per pixel. The order is deliberate: the tone curve shapes
+// luminance first, then white balance and saturation act on the result.
+void applyCorrection(std::vector<uint8_t>& data, uint32_t width,
+                     uint32_t height, uint32_t linesize,
+                     const nlohmann::json& params) {
     const bool hasParams = params.is_object();
     double brightness = hasParams ? params.value("brightness", 0.0) : 0.0;
     double contrast = hasParams ? params.value("contrast", 1.0) : 1.0;
     double gamma = hasParams ? params.value("gamma", 1.0) : 1.0;
+    double saturation = hasParams ? params.value("saturation", 1.0) : 1.0;
+    double temperature =
+        hasParams ? params.value("temperature", 0.0) : 0.0;
 
     brightness = std::clamp(brightness, -1.0, 1.0);
     contrast = std::clamp(contrast, 0.0, 3.0);
     gamma = std::clamp(gamma, 0.1, 5.0);
+    saturation = std::clamp(saturation, 0.0, 3.0);
+    temperature = std::clamp(temperature, -1.0, 1.0);
 
     const double invGamma = 1.0 / gamma;
     const double contrastFactor = (contrast - 1.0);
@@ -32,15 +46,112 @@ void applyBcgCorrection(std::vector<uint8_t>& data, uint32_t width, uint32_t hei
         lut[i] = static_cast<uint8_t>(std::clamp(v * 255.0, 0.0, 255.0));
     }
 
+    // Warm (+) lifts red and drops blue; cool (-) does the opposite.
+    const double warm = 1.0 + 0.25 * temperature;
+    const double cool = 1.0 - 0.25 * temperature;
+
+    const bool adjustSaturation = std::abs(saturation - 1.0) > 1e-9;
+    const bool adjustTemperature = std::abs(temperature) > 1e-9;
+
     for (uint32_t y = 0; y < height; ++y) {
         uint8_t* row = data.data() + y * linesize;
         for (uint32_t x = 0; x < width; ++x) {
-            row[x * 4 + 0] = lut[row[x * 4 + 0]];
-            row[x * 4 + 1] = lut[row[x * 4 + 1]];
-            row[x * 4 + 2] = lut[row[x * 4 + 2]];
+            uint8_t* px = row + x * 4;
+            // Buffers are BGRA; keep the channel names honest so temperature
+            // and saturation act on red/blue, not blue/red.
+            double b = lut[px[0]];
+            double g = lut[px[1]];
+            double r = lut[px[2]];
+
+            if (adjustTemperature) {
+                r *= warm;
+                b *= cool;
+            }
+            if (adjustSaturation) {
+                const double luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                r = luma + (r - luma) * saturation;
+                g = luma + (g - luma) * saturation;
+                b = luma + (b - luma) * saturation;
+            }
+
+            px[0] = static_cast<uint8_t>(std::clamp(b, 0.0, 255.0));
+            px[1] = static_cast<uint8_t>(std::clamp(g, 0.0, 255.0));
+            px[2] = static_cast<uint8_t>(std::clamp(r, 0.0, 255.0));
         }
     }
 }
+
+// A tone curve from `points` ([[x,y], ...], both in 0..1). Points are sorted
+// by x and joined with straight segments; x values outside the supplied range
+// clamp to the nearest endpoint. Missing/one-point curves are identity.
+void applyCurve(std::vector<uint8_t>& data, uint32_t width, uint32_t height,
+                uint32_t linesize, const nlohmann::json& params) {
+    std::vector<std::pair<double, double>> points;
+    if (params.is_object() && params.contains("points") &&
+        params.at("points").is_array()) {
+        for (const auto& p : params.at("points")) {
+            if (!p.is_array() || p.size() < 2) continue;
+            if (!p[0].is_number() || !p[1].is_number()) continue;
+            points.emplace_back(std::clamp(p[0].get<double>(), 0.0, 1.0),
+                                std::clamp(p[1].get<double>(), 0.0, 1.0));
+        }
+    }
+    std::sort(points.begin(), points.end());
+    if (points.size() < 2) return;
+
+    uint8_t lut[256];
+    for (int i = 0; i < 256; ++i) {
+        const double x = i / 255.0;
+        double y = points.front().second;
+        if (x <= points.front().first) {
+            y = points.front().second;
+        } else if (x >= points.back().first) {
+            y = points.back().second;
+        } else {
+            for (size_t k = 1; k < points.size(); ++k) {
+                if (x > points[k].first) continue;
+                const double x0 = points[k - 1].first;
+                const double y0 = points[k - 1].second;
+                const double x1 = points[k].first;
+                const double y1 = points[k].second;
+                const double d = x1 - x0;
+                y = d <= 1e-12 ? y1 : y0 + (y1 - y0) * (x - x0) / d;
+                break;
+            }
+        }
+        lut[i] = static_cast<uint8_t>(std::clamp(y * 255.0, 0.0, 255.0));
+    }
+
+    for (uint32_t y = 0; y < height; ++y) {
+        uint8_t* row = data.data() + y * linesize;
+        for (uint32_t x = 0; x < width; ++x) {
+            uint8_t* px = row + x * 4;
+            px[0] = lut[px[0]];
+            px[1] = lut[px[1]];
+            px[2] = lut[px[2]];
+        }
+    }
+}
+
+// Custom nodes name a registered IEffect; `params["params"]` is passed through.
+// `color.grade` is rejected to avoid a node recursing into itself.
+void applyCustom(std::vector<uint8_t>& data, uint32_t width, uint32_t height,
+                 uint32_t linesize, const nlohmann::json& params) {
+    if (!params.is_object()) return;
+    if (!params.contains("effectId") || !params.at("effectId").is_string()) {
+        return;
+    }
+    const std::string effectId = params.at("effectId").get<std::string>();
+    if (effectId.empty() || effectId == "color.grade") return;
+    IEffect* effect = EffectRegistry::instance().find(effectId);
+    if (!effect) return;
+    const nlohmann::json inner =
+        params.contains("params") && params.at("params").is_object()
+            ? params.at("params")
+            : nlohmann::json::object();
+    effect->apply(data, width, height, linesize, inner);
+}
+
 } // namespace
 int ColorGradeGraph::nodeIndex(const std::string& id) const {
     for (size_t i = 0; i < nodes_.size(); ++i) {
@@ -198,7 +309,7 @@ bool ColorGradeGraph::setBypassed(const std::string& id, bool bypassed) {
 
 void ColorGradeGraph::apply(std::vector<uint8_t>& data, uint32_t w, uint32_t h,
                            uint32_t linesize, const nlohmann::json& nodeParams) const {
-    applyBcgCorrection(data, w, h, linesize, nodeParams);
+    applyCorrection(data, w, h, linesize, nodeParams);
 }
 
 void ColorGradeGraph::applyFrame(std::vector<uint8_t>& data, uint32_t w, uint32_t h,
@@ -208,8 +319,7 @@ void ColorGradeGraph::applyFrame(std::vector<uint8_t>& data, uint32_t w, uint32_
     for (const auto& id : order) {
         const ColorNode* node = findNode(id);
         if (!node || node->bypassed) continue;
-        if (node->type != ColorNodeType::Correction) continue;
-        applyBcgCorrection(data, w, h, linesize, node->params);
+        node->apply(data, w, h, linesize);
     }
 }
 
@@ -230,7 +340,20 @@ void ColorNode::apply(std::vector<uint8_t>& data, uint32_t w, uint32_t h,
     if (!params.is_object() || params.empty()) {
         params = this->params;
     }
-    applyBcgCorrection(data, w, h, linesize, params);
+    switch (type) {
+        case ColorNodeType::Correction:
+            applyCorrection(data, w, h, linesize, params);
+            break;
+        case ColorNodeType::Curve:
+            applyCurve(data, w, h, linesize, params);
+            break;
+        case ColorNodeType::Custom:
+            applyCustom(data, w, h, linesize, params);
+            break;
+        case ColorNodeType::Source:
+        case ColorNodeType::Output:
+            break;
+    }
 }
 nlohmann::json ColorGradeGraph::toJson() const {
     nlohmann::json j;

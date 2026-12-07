@@ -515,9 +515,11 @@ undoable):
   (7 channels) + a time/value/interpolation table. `Add` appends at the last
   sample's time + one frame (time 0 when empty), `Remove` deletes the selected
   row, and editing the value cell calls `setKeyframe` preserving time+interp.
-- **Effects**: `QListWidget` stack with Add (defaults to `blur.box`), Remove,
-  Up/Down reorder, an enable checkbox, and a params JSON `QLineEdit`
-  (invalid/non-object input is ignored).
+- **Motion Tracking**: region X/Y/W/H, frame count, Analyze + status. See
+  *Motion tracking pipeline* below.
+- **Effects**: `QListWidget` stack with Add (catalog menu), Remove, Up/Down
+  reorder, an enable checkbox, and parameter sliders driven by the effect's
+  `ParamSpec`s (raw JSON field fallback for spec-less effects).
 
 MainWindow wiring: `inspectorPanel_` is constructed with `controller_` and the
 dock holds it; the Mixer placeholder was replaced by the real `MixerPanel` +
@@ -736,3 +738,88 @@ stereo in-place gain, the default control, mono-per-channel operation, bypass
 of disabled effects, and safe reset/unknown ids. `tests/ui/test_mixdown.cpp`
 adds `Mixdown.LadspaInsertScalesClipAudio`, which proves the insert runs in the
 export mixdown.
+
+## Color grading pipeline
+
+`ColorGradeGraph` (`include/bl_render/color_grade_graph.hpp`) is both a model
+(DAG of `ColorNode`, topological order, cycle rejection, JSON round-trip) and
+the pixel implementation. `ColorNode::apply` dispatches on `ColorNodeType`:
+
+- `Correction`: brightness (−1..1), contrast (0..3), gamma (0.1..5),
+  saturation (0..3), temperature (−1..1). Brightness/contrast/gamma are built
+  into a 256-entry LUT; temperature multiplies red/blue (warm lifts red, cool
+  lifts blue); saturation interpolates each channel toward Rec.709 luma.
+  Buffers are **BGRA**, and the code names channels accordingly.
+- `Curve`: piecewise-linear 256-entry LUT from `params["points"]`
+  (`[[x,y], ...]` in 0..1). Points are sorted; one point or none is identity;
+  x beyond the endpoints clamps to the nearest endpoint.
+- `Custom`: delegates to `EffectRegistry::find(params["effectId"])`, passing
+  `params["params"]` through. `color.grade` is rejected so a node cannot recurse
+  into itself.
+- `Source`/`Output` are pass-through markers for a future graph editor.
+
+`ColorGradeGraph::applyFrame` validates, walks the topological order and calls
+every non-bypassed node. The built-in `color.grade` effect
+(`src/render/effect.cpp`) wraps a one-node `Correction` graph, so the Inspector
+slider path and the graph path share one implementation. Because the grade is
+an ordinary `EffectInstance`, undo, project serialization and export come for
+free. There is **no node-canvas editor**; `ColorNodeType` and the JSON model are
+the extension point for one.
+
+Tests: `tests/unit/test_color_grade_graph.cpp` (`ColorGradeGraphTest.*` +
+`ColorGradeEffectTest.*`) covers DAG validation/order/JSON, saturation,
+temperature, curve mapping, node-type ordering, effect registration/specs and
+application; `InspectorPanel.AddColorGradeSeedsFiveSliders` covers the UI.
+
+## Motion tracking pipeline
+
+Three pieces cooperate:
+
+1. **Track.** `MotionTracker` (`include/bl_render/motion_tracker.hpp`) takes a
+   `TrackableRegion` in frame pixels and a vector of packed BGRA frames, then
+   does SSD block matching for each subsequent frame inside a bounded search
+   window around the previous centre. Each `TrackPoint` carries the centre and
+   a 0..1 confidence derived from mean squared error. It is a built-in
+   translation-only tracker — no OpenCV, no rotation/scale.
+2. **Source decode.** `PreviewEngine::decodeSourceFrames` /
+   `PreviewPanel::decodeSourceFrames` ask the decode provider for source frames
+   at sequence fps, packing rows to a tight `width * 4` stride. Analysis reads
+   the source, not the composited preview, so re-running tracking cannot chase
+   the correction it produced last time. The Inspector decodes at a bounded
+   size (max edge 640 px) and maps the sequence-pixel ROI into that frame.
+3. **Bridge + apply.** `motionTrackToKeyframes(track, fps)` writes clip-relative
+   `PosX`/`PosY` keyframes whose values are the *inverse* of the tracked motion
+   (first sample anchors at 0), stepping by 1/fps. `ClipEditController::
+   setKeyframes(flatTrack, id, set)` replaces the whole `KeyframeTrackSet` as
+   one `FunctionCommand`, merging the generated position tracks into any
+   existing opacity/scale tracks. `Compositor::applyTransformKeyframes` (called
+   before the effect chain on the normal, nested and transition paths) evaluates
+   `PosX`/`PosY`/`Scale` and samples the moved picture. Translation uses integer
+   source coordinates; areas that move off-frame become transparent.
+
+Model additions: `Track::setClipKeyframes` and `Sequence`/`Timeline`
+`setClipKeyframesIn{Video,Audio}Track` accept the whole optional set.
+
+Tests: `MotionTracker.*` (accuracy/rejection/empty/BGRA),
+`MotionTrackKeyframes.*` (direction, sample times, empty),
+`CompositorTest.PositionKeyframesTranslateLayer`, and
+`InspectorPanel.MotionTracking*` (writes undoable keyframes, rejects a zero
+region).
+
+## SVG titles
+
+SVG support deliberately avoids a link-time Qt6::Svg dependency: the renderer
+reads `TitleSpec::svgPath` through `QImageReader` (`src/ui/title/
+title_renderer.cpp`), which uses Qt's runtime image plugin (on Linux typically
+`/usr/lib/.../qt6/plugins/imageformats/libqsvg.so`, packaged as
+`qt6-svg-plugins`). The SVG is aspect-fit and centred under the text/background
+layer. A missing, unreadable or invalid file logs a warning and falls back to a
+text-only title; it never crashes the render. `svgToTitleSpec(svg, path, w, h)`
+records the source path so a title can be re-edited. `TitleEditorDialog` exposes
+**Import SVG…** / **Clear SVG** and preserves `svgPath` and `animation` through
+`setSpec` → `spec()`. `saveTitlePng` bakes the SVG into the still, so later file
+changes do not affect existing titles.
+
+Tests: `SvgTitle.*` (parsing, path overload), `TitleRenderer.*` (SVG pixels,
+text-on-top, missing-file fallback) and `TitleEditorDialog.*` (import/clear,
+round-trip, grouped template picker).

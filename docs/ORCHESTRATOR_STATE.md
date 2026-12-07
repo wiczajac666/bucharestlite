@@ -7,6 +7,9 @@
 > **Last updated:** 2026-12-06
 > **Current sprint:** v2.0 foundations — V2.1.1, V2.1.2 (frei0r + OpenFX),
 > V2.1.3 (LADSPA audio inserts) and V2.1.4 (pitch compensation) are done.
+> The **v2.2 vertical slices** (`PLAN_V2.2.md`: color grading, motion tracking,
+> grouped title templates, SVG titles) are implemented; this table is updated
+> after the full serial gate.
 > Multi-cam, online resources and auto-subtitles are **deferred to v3.0**
 > (`PLAN_V3.0.md`).
 > **Gate discipline:** `ctest --preset linux-release` green before any merge.
@@ -19,7 +22,7 @@
 |---|---|
 | Configure | `cmake --preset linux-release` — OK |
 | Build | `cmake --build build/linux-release -j32` — OK, no warnings-as-errors hit |
-| Tests | **1127/1127 passed** (`-j1`, 2676 s / 44.6 min) |
+| Tests | **1139/1139 passed** (`-j1`, 71 s; 1144 ctest entries, 5 GL skips) — includes the v2.2 color-grade, tracking, title-template and SVG tests |
 | frei0r build | `build/linux-release-frei0r` (`BL_BUILD_FREE0R=ON`) — **1130/1130 passed** (`ctest --test-dir ... -j1`); includes 3 `Frei0rAdapterTest.*` |
 | OpenFX build | `build/linux-release-openfx` (`BL_BUILD_OPENFX=ON`) — **1130/1130 passed** (`ctest --test-dir ... -j1`); includes 3 `OpenFXAdapterTest.*` |
 | LADSPA build | `build/linux-release-ladspa` (`BL_BUILD_LADSPA=ON`) — **1135/1135 passed** (`ctest --test-dir ... -j1`, 4331 s / 72 min); includes 7 `LadspaHostTest.*` and `Mixdown.LadspaInsertScalesClipAudio` |
@@ -51,16 +54,16 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
 | V2.1.4 Pitch compensation | Backend | P1 | **Done** | — | Streaming `PitchCompensator` + `PitchStretcher`, `ProjectSettings` toggle (default off, Fast/Quality tiers), preview + export wiring, Tools menu/undo, persistence, and 21 new tests. `BL_BUILD_RUBBERBAND` stays unwired (custom phase vocoder). |
 | V2.1.5 Online resources | Backend | P2 | **Deferred (v3.0)** | — | Moved to `PLAN_V3.0.md` §V3.0.2. Network/OAuth/licensing work should not gate the offline-verifiable v2 release. |
 | V2.1.6 Auto-subtitles | Backend + Frontend | P2 | **Deferred (v3.0)** | — | Moved to `PLAN_V3.0.md` §V3.0.3. Dialog shell exists (`File → Auto-Generate Subtitles…`), but `SubtitleGenerator` returns *unavailable* — no Whisper/VOSK backend. |
-| V2.2.1 Video stabilization | Backend | P1 | **Foundation** | motion tracking | Analyzer + applier + 4 tests; no compositor/UI integration. |
-| V2.2.2 Motion tracking | Backend | P1 | **Foundation** | — | `MotionTracker` + 4 tests; no preview UI, no data binding to effects. |
-| V2.2.3 Node color grading | Backend + Frontend | P2 | **Foundation** | — | `ColorGradeGraph` + 5 tests; no node editor, no render-pipeline integration. |
+| V2.2.1 Video stabilization | Backend | P1 | **Foundation** | motion tracking | Analyzer + applier + 4 tests; no compositor/UI integration. The tracking→keyframe bridge now exists, so a stabilization pass can reuse it. |
+| V2.2.2 Motion tracking | Backend + Frontend | P1 | **Done (translation only)** | — | `MotionTracker` SSD region tracker + `motionTrackToKeyframes`; compositor honours `PosX`/`PosY`/`Scale` keyframes before effects on the normal, nested and transition paths; Inspector **Motion Tracking** group decodes source frames via `PreviewEngine::decodeSourceFrames` and writes one undoable `ClipEditController::setKeyframes`. `MotionTracker.*` (4), `MotionTrackKeyframes.*` (2), `CompositorTest.PositionKeyframesTranslateLayer`, `InspectorPanel.MotionTracking*` (2). No rotation/scale estimation, multi-point or in-preview handles yet. |
+| V2.2.3 Node color grading | Backend + Frontend | P2 | **Done (no canvas)** | — | `ColorGradeGraph` is the runtime grade: `Correction` adds saturation/temperature, `Curve` applies a tone LUT, `Custom` delegates to a registered effect (recursion-guarded); built-in `color.grade` effect exposes 5 `ParamSpec`s and wraps a one-node graph so Inspector sliders and the graph share one implementation. Runs in preview and export. Node-canvas editor not built. `ColorGradeGraphTest.*` (9) + `ColorGradeEffectTest.*` (2) + `InspectorPanel.AddColorGradeSeedsFiveSliders`. |
 | V2.2.4 OCIO color management | Backend | P2 | **Beta** | — | `ColorSpaceManager` + `ColorSettingsPanel`; panel is **not reachable** from `MainWindow`. Optional `BL_BUILD_OCIO` (OFF). |
 | V2.3.1 8K timeline | Frontend | P3 | **Not started** | — | Resolution presets + proxy sizing. |
 | V2.3.2 Track compositing/effects toggles | Frontend | P3 | **Beta** | — | Model + 3 controllers + 4 tests (`compositingEnabled`/`effectsEnabled`); no toolbar/menu entry point in the UI. |
 | V2.3.3 Selection/clipboard refinements | Frontend | P3 | **Done** | — | Landed in v1 Phase 4. |
 | V2.3.4 Razor split across linked tracks | Frontend | P3 | **Not started** | — | Verify existing razor/linking behaviour first. |
-| V2.3.5 Advanced title templates | Frontend | P2 | **Beta** | — | `TitleTemplate` + built-ins + dialog combo + 5 tests; animation helpers not rendered/evaluated yet. |
-| SVG titles | Frontend | P2 | **Foundation** | — | Loader + `TitleSpec` mapping + 6 tests; not wired into the title renderer/dialog. |
+| V2.3.5 Advanced title templates | Frontend | P2 | **Done (no animation)** | — | Catalog picker now groups by category (separators + `Category — Name`) without reordering ids, and `animation`/`svgPath` survive `setSpec` → `spec()`. `TitleEditorDialog.TemplatePickerListsEveryTemplate` + `DEFAULT` category-contiguity coverage. Per-frame animation remains out of scope: titles are baked stills. |
+| SVG titles | Frontend | P2 | **Done** | — | `renderTitleImage` draws `spec.svgPath` via `QImageReader` (runtime Qt SVG plugin, no link dependency), aspect-fit under the text; missing/invalid files fall back to text-only with a log. Dialog has Import SVG…/Clear SVG; `svgToTitleSpec(svg, path, w, h)` records the source. `SvgTitle.*`, `TitleRenderer.*`, `TitleEditorDialog.*`. |
 
 ## Dependencies
 
@@ -86,6 +89,12 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
 - **MainWindow teardown fix** — detach `UndoHistoryPanel` from the
   controller-owned `UndoStack` before QObject child destruction; regression
   `MainWindow.destroysCleanlyWithUndoHistoryPanel` (20 cycles).
+- **v2.2 vertical slices** — `color.grade` effect + graph
+  correction/curve/custom modes; motion tracking bridge + compositor
+  `PosX`/`PosY`/`Scale` transform + Inspector group + source-frame decode;
+  grouped title-template picker; SVG titles rendered via the Qt runtime image
+  plugin with text fallback. Docs updated (`PLAN_V2.2.md`, user/developer
+  guides, changelog).
 - `AutoSubtitleDialog`, `ColorSettingsPanel`, title-template picker.
 
 ## Failed Tests
@@ -118,11 +127,11 @@ engine + unit tests only, no UI or pipeline integration; **Not started**.
   the active tab into the preview pipeline is a separate task. Undo of an edit
   made in a tab that was since closed applies to the retained (hidden) timeline
   instead of the visible one — harmless but not visible.
-- **Unwired v2 code.** Several modules are exercised only by unit tests
-  (`MotionTracker`, `StabilizationAnalyzer`, `ColorGradeGraph`, `SvgTitle`,
-  `MultiCamClip`) and could rot silently. Each needs a pipeline/UI integration
-  task before V2.1/V2.2 can be gated. `PitchCompensator` is now wired into
-  preview and export and is no longer in this list.
+- **Unwired v2 code.** `StabilizationAnalyzer` and `MultiCamClip` are still
+  unit-test-only; `MotionTracker`, `ColorGradeGraph` and `SvgTitle` are now wired
+  into preview/render/UI. `PitchCompensator` is wired into preview and export.
+  Remaining unwired modules need an integration task before their features can
+  be called done.
 - **`BL_BUILD_FREE0R` defaults OFF**, so a normal build ships without the
   adapter and without any frei0r effects in the Inspector. Packaging that wants
   them must configure `-DBL_BUILD_FREE0R=ON` and ship the plugin directory; the

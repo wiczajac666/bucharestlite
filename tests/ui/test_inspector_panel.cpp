@@ -3,6 +3,7 @@
 #include <QDoubleSpinBox>
 #include <QFile>
 #include <QGroupBox>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
@@ -362,6 +363,112 @@ TEST(InspectorPanel, AddColorEffectSeedsDefaultParamsAndSliders) {
     EXPECT_DOUBLE_EQ(bright->value(), 0.0);
     EXPECT_DOUBLE_EQ(contrast->value(), 1.0);
     EXPECT_DOUBLE_EQ(gamma->value(), 1.0);
+}
+
+TEST(InspectorPanel, AddColorGradeSeedsFiveSliders) {
+    Fixture f;
+    f.selectVideo();
+    f.panel.addEffectById(QStringLiteral("color.grade"));
+    ASSERT_EQ(f.video()->effects.size(), 1u);
+    EXPECT_EQ(f.video()->effects[0].effectId, "color.grade");
+
+    const auto& params = f.video()->effects[0].params;
+    EXPECT_DOUBLE_EQ(params.value("brightness", -999.0), 0.0);
+    EXPECT_DOUBLE_EQ(params.value("contrast", -999.0), 1.0);
+    EXPECT_DOUBLE_EQ(params.value("saturation", -999.0), 1.0);
+    EXPECT_DOUBLE_EQ(params.value("temperature", -999.0), 0.0);
+
+    for (const char* key :
+         {"brightness", "contrast", "gamma", "saturation", "temperature"}) {
+        EXPECT_NE(f.panel.findChild<bl::ui::ParamSlider*>(
+                      QStringLiteral("inspectorParam_") + key),
+                  nullptr)
+            << key;
+    }
+}
+
+TEST(InspectorPanel, MotionTrackingWritesPositionKeyframes) {
+    Fixture f;
+    auto& settings = f.controller.timeline().sequence().settings;
+    settings.width = 64;
+    settings.height = 64;
+    f.selectVideo();
+
+    auto* roiX =
+        f.panel.findChild<QSpinBox*>(QStringLiteral("inspectorMotionX"));
+    auto* roiY =
+        f.panel.findChild<QSpinBox*>(QStringLiteral("inspectorMotionY"));
+    auto* roiW =
+        f.panel.findChild<QSpinBox*>(QStringLiteral("inspectorMotionW"));
+    auto* roiH =
+        f.panel.findChild<QSpinBox*>(QStringLiteral("inspectorMotionH"));
+    auto* frames =
+        f.panel.findChild<QSpinBox*>(QStringLiteral("inspectorMotionFrames"));
+    auto* analyze =
+        f.panel.findChild<QPushButton*>(QStringLiteral("inspectorMotionAnalyze"));
+    ASSERT_NE(roiX, nullptr);
+    ASSERT_NE(analyze, nullptr);
+    roiX->setValue(10);
+    roiY->setValue(10);
+    roiW->setValue(8);
+    roiH->setValue(8);
+    frames->setValue(4);
+
+    f.panel.setSourceFrameProvider(
+        [](const std::string&, bl::Time, int count, int w, int h) {
+            bl::TrackFrameSequence seq;
+            seq.width = w;
+            seq.height = h;
+            for (int i = 0; i < count; ++i) {
+                std::vector<uint8_t> frame(static_cast<size_t>(w) * h * 4, 0);
+                const int sx = 10 + i;
+                for (int y = 10; y < 18; ++y) {
+                    for (int x = sx; x < sx + 8; ++x) {
+                        const size_t idx =
+                            (static_cast<size_t>(y) * w + x) * 4;
+                        frame[idx + 0] = 255;
+                        frame[idx + 1] = 255;
+                        frame[idx + 2] = 255;
+                        frame[idx + 3] = 255;
+                    }
+                }
+                seq.frames.push_back(std::move(frame));
+            }
+            return seq;
+        });
+
+    analyze->click();
+
+    const Clip* clip = f.video();
+    ASSERT_TRUE(clip->keyframes.has_value());
+    const bl::KeyframeTrack* x =
+        clip->keyframes->track(bl::KeyChannel::PosX);
+    ASSERT_NE(x, nullptr);
+    EXPECT_EQ(x->size(), 4u);
+    EXPECT_DOUBLE_EQ(x->samples().front().value, 0.0);
+    EXPECT_LT(x->samples().back().value, 0.0);  // correction moves left
+    EXPECT_TRUE(f.controller.canUndo());
+
+    f.controller.undoStack().undo();
+    EXPECT_FALSE(f.video()->keyframes.has_value());
+}
+
+TEST(InspectorPanel, MotionTrackingRejectsZeroRegion) {
+    Fixture f;
+    f.selectVideo();
+    auto* w =
+        f.panel.findChild<QSpinBox*>(QStringLiteral("inspectorMotionW"));
+    auto* analyze =
+        f.panel.findChild<QPushButton*>(QStringLiteral("inspectorMotionAnalyze"));
+    auto* status =
+        f.panel.findChild<QLabel*>(QStringLiteral("inspectorMotionStatus"));
+    ASSERT_NE(w, nullptr);
+    ASSERT_NE(analyze, nullptr);
+    ASSERT_NE(status, nullptr);
+    w->setValue(0);
+    analyze->click();
+    EXPECT_NE(status->text().toStdString().find("positive"), std::string::npos);
+    EXPECT_FALSE(f.video()->keyframes.has_value());
 }
 
 TEST(InspectorPanel, ParamSliderCommitWritesUndoableParams) {

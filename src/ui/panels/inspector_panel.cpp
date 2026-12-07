@@ -100,6 +100,7 @@ InspectorPanel::InspectorPanel(ProjectController* controller, QWidget* parent)
     layout->addWidget(buildColorSection(scrollContent));
     layout->addWidget(buildMaskSection(scrollContent));
     layout->addWidget(buildKeyframeSection(scrollContent));
+    layout->addWidget(buildMotionTrackingSection(scrollContent));
     layout->addWidget(buildEffectSection(scrollContent));
     layout->addStretch(1);
 
@@ -586,6 +587,150 @@ QWidget* InspectorPanel::buildKeyframeSection(QWidget* parent) {
     connect(keyframeTable_, &QTableWidget::cellChanged, this,
             &InspectorPanel::onKeyframeCellChanged);
     return group;
+}
+
+void InspectorPanel::setSourceFrameProvider(SourceFrameProvider provider) {
+    sourceFrames_ = std::move(provider);
+}
+
+QWidget* InspectorPanel::buildMotionTrackingSection(QWidget* parent) {
+    auto* group = new QGroupBox(tr("Motion Tracking"), parent);
+    auto* form = new QFormLayout(group);
+
+    auto makeSpin = [group](const char* name, int max, int value) {
+        auto* spin = new QSpinBox(group);
+        spin->setObjectName(QString::fromLatin1(name));
+        spin->setRange(0, max);
+        spin->setValue(value);
+        return spin;
+    };
+    motionX_ = makeSpin("inspectorMotionX", 16384, 0);
+    motionY_ = makeSpin("inspectorMotionY", 16384, 0);
+    motionW_ = makeSpin("inspectorMotionW", 16384, 64);
+    motionH_ = makeSpin("inspectorMotionH", 16384, 64);
+    form->addRow(tr("Region X"), motionX_);
+    form->addRow(tr("Region Y"), motionY_);
+    form->addRow(tr("Width"), motionW_);
+    form->addRow(tr("Height"), motionH_);
+
+    motionFrames_ = new QSpinBox(group);
+    motionFrames_->setObjectName(QStringLiteral("inspectorMotionFrames"));
+    motionFrames_->setRange(1, 300);
+    motionFrames_->setValue(30);
+    form->addRow(tr("Frames"), motionFrames_);
+
+    auto* row = new QHBoxLayout();
+    motionAnalyze_ = new QPushButton(tr("Analyze"), group);
+    motionAnalyze_->setObjectName(QStringLiteral("inspectorMotionAnalyze"));
+    motionStatus_ = new QLabel(tr("Select a video clip."), group);
+    motionStatus_->setObjectName(QStringLiteral("inspectorMotionStatus"));
+    motionStatus_->setWordWrap(true);
+    row->addWidget(motionAnalyze_);
+    row->addWidget(motionStatus_, 1);
+    form->addRow(row);
+
+    connect(motionAnalyze_, &QPushButton::clicked, this,
+            &InspectorPanel::onAnalyzeMotion);
+    return group;
+}
+
+void InspectorPanel::onAnalyzeMotion() {
+    if (!motionStatus_) return;
+    if (!currentFlat_.has_value() || !currentClip()) {
+        motionStatus_->setText(tr("Select a single clip."));
+        return;
+    }
+    const Clip* clip = currentClip();
+    if (!clip->hasVideo) {
+        motionStatus_->setText(tr("Motion tracking needs a video clip."));
+        return;
+    }
+    if (motionW_->value() <= 0 || motionH_->value() <= 0) {
+        motionStatus_->setText(tr("Region width and height must be positive."));
+        return;
+    }
+    if (!sourceFrames_) {
+        motionStatus_->setText(tr("No preview decoder available."));
+        return;
+    }
+
+    const Sequence& seq = controller_->timeline().sequence();
+    const int seqW = std::max(1, seq.settings.width);
+    const int seqH = std::max(1, seq.settings.height);
+
+    // Decode at a bounded size: enough detail to track, small enough to stay
+    // responsive for a few dozen frames.
+    constexpr int kMaxEdge = 640;
+    const double decodeScale =
+        std::min(1.0, static_cast<double>(kMaxEdge) /
+                          std::max(seqW, seqH));
+    const int frameW = std::max(1, static_cast<int>(std::lround(seqW * decodeScale)));
+    const int frameH = std::max(1, static_cast<int>(std::lround(seqH * decodeScale)));
+
+    // ROI is entered in sequence pixels; map it into the decoded frame.
+    const double sx = static_cast<double>(frameW) / seqW;
+    const double sy = static_cast<double>(frameH) / seqH;
+    TrackableRegion region;
+    region.x = static_cast<int>(
+        std::lround(motionX_->value() * sx));
+    region.y = static_cast<int>(
+        std::lround(motionY_->value() * sy));
+    region.w = std::max(1, static_cast<int>(
+                               std::lround(motionW_->value() * sx)));
+    region.h = std::max(1, static_cast<int>(
+                               std::lround(motionH_->value() * sy)));
+    region.x = std::clamp(region.x, 0, frameW - 1);
+    region.y = std::clamp(region.y, 0, frameH - 1);
+    region.w = std::min(region.w, frameW - region.x);
+    region.h = std::min(region.h, frameH - region.y);
+    if (region.w <= 0 || region.h <= 0) {
+        motionStatus_->setText(tr("Region is outside the frame."));
+        return;
+    }
+
+    const int count = motionFrames_->value();
+    TrackFrameSequence decoded = sourceFrames_(
+        clip->source.mediaItemId, clip->source.sourceIn, count, frameW, frameH);
+    if (decoded.frames.empty()) {
+        motionStatus_->setText(tr("Could not decode source frames."));
+        return;
+    }
+
+    MotionTracker tracker;
+    if (!tracker.setRegion(region)) {
+        motionStatus_->setText(tr("Invalid tracking region."));
+        return;
+    }
+    const MotionTrack track =
+        tracker.track(decoded.frames, decoded.width, decoded.height);
+    if (track.points.empty()) {
+        motionStatus_->setText(tr("Tracking produced no samples."));
+        return;
+    }
+
+    KeyframeTrackSet generated =
+        motionTrackToKeyframes(track, seq.settings.fps);
+
+    // Merge into the clip's existing set so opacity/scale keyframes survive.
+    KeyframeTrackSet merged =
+        clip->keyframes ? *clip->keyframes : KeyframeTrackSet{};
+    merged.posX = generated.posX;
+    merged.posY = generated.posY;
+    if (!editor_.setKeyframes(*currentFlat_, currentId_, merged)) {
+        motionStatus_->setText(tr("Track is unchanged."));
+        return;
+    }
+
+    emit clipChanged();
+    reloadFromModel();
+
+    double sum = 0.0;
+    for (const TrackPoint& p : track.points) sum += p.confidence;
+    const double avg = sum / static_cast<double>(track.points.size());
+    motionStatus_->setText(
+        tr("Tracked %1 frames (%2% confidence).")
+            .arg(track.points.size())
+            .arg(static_cast<int>(std::lround(avg * 100.0))));
 }
 
 QWidget* InspectorPanel::buildEffectSection(QWidget* parent) {

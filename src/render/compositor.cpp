@@ -270,6 +270,51 @@ struct Compositor::Impl {
         }
     }
 
+    // Applies clip-level position/scale keyframes (PosX, PosY, Scale) to the
+    // layer before effects. This is what makes a tracked position visible, and
+    // it is shared by the normal, nested and transition render paths.
+    static void applyTransformKeyframes(std::vector<uint8_t>& data,
+                                        uint32_t width, uint32_t height,
+                                        uint32_t linesize, const Clip& clip,
+                                        Duration clipRelative) {
+        if (!clip.keyframes) return;
+        const Time t =
+            Time::fromTicks(clipRelative.ticks, clipRelative.rate);
+        const auto posX =
+            evaluateChannel(*clip.keyframes, KeyChannel::PosX, t);
+        const auto posY =
+            evaluateChannel(*clip.keyframes, KeyChannel::PosY, t);
+        const auto scale =
+            evaluateChannel(*clip.keyframes, KeyChannel::Scale, t);
+        if (!posX && !posY && !scale) return;
+
+        const double tx = posX.value_or(0.0);
+        const double ty = posY.value_or(0.0);
+        const double s = std::clamp(scale.value_or(1.0), 0.01, 100.0);
+        if (tx == 0.0 && ty == 0.0 && s == 1.0) return;
+
+        std::vector<uint8_t> output(data.size(), 0);
+        const double cx = width / 2.0;
+        const double cy = height / 2.0;
+        const double inv = 1.0 / s;
+        for (uint32_t dy = 0; dy < height; ++dy) {
+            uint8_t* outRow = output.data() + dy * linesize;
+            for (uint32_t dx = 0; dx < width; ++dx) {
+                const double srcX = (dx - cx - tx) * inv + cx;
+                const double srcY = (dy - cy - ty) * inv + cy;
+                const int sx = static_cast<int>(std::lround(srcX));
+                const int sy = static_cast<int>(std::lround(srcY));
+                if (sx < 0 || sy < 0 || sx >= static_cast<int>(width) ||
+                    sy >= static_cast<int>(height)) {
+                    continue;
+                }
+                const uint8_t* srcRow = data.data() + sy * linesize;
+                std::memcpy(outRow + dx * 4, srcRow + sx * 4, 4);
+            }
+        }
+        data = std::move(output);
+    }
+
     static void fillTransparent(std::vector<uint8_t>& data) {
         std::fill(data.begin(), data.end(), 0);
     }
@@ -347,6 +392,9 @@ struct Compositor::Impl {
                         layer.linesize = nr.linesize;
                         layer.opacity = opacity;
                         layer.data = nr.data;
+                        applyTransformKeyframes(layer.data, layer.width,
+                                                layer.height, layer.linesize,
+                                                clip, clipRelative);
                         if (!noEffects && track.effectsEnabled()) {
                             applyEffectChain(layer.data, layer.width, layer.height,
                                              layer.linesize, clip.effects);
@@ -384,6 +432,9 @@ struct Compositor::Impl {
 
                 std::vector<uint8_t> pixelData(
                     frame.data, frame.data + frame.dataSize);
+
+                applyTransformKeyframes(pixelData, frame.width, frame.height,
+                                        frame.width * 4, clip, clipRelative);
 
                 if (!noEffects && track.effectsEnabled()) {
                     applyEffectChain(pixelData, frame.width, frame.height,
@@ -509,6 +560,10 @@ struct Compositor::Impl {
                                          aFrame.data + aFrame.dataSize);
             std::vector<uint8_t> bPixels(bFrame.data,
                                          bFrame.data + bFrame.dataSize);
+            applyTransformKeyframes(aPixels, aFrame.width, aFrame.height,
+                                    aFrame.width * 4, a, aOffset);
+            applyTransformKeyframes(bPixels, bFrame.width, bFrame.height,
+                                    bFrame.width * 4, b, bOffset);
             if (!disableAllEffects && track.effectsEnabled()) {
                 applyEffectChain(aPixels, aFrame.width, aFrame.height,
                                  aFrame.width * 4, a.effects);

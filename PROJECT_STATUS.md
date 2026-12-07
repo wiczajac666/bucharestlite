@@ -245,14 +245,20 @@ offline-verifiable v2 release.
     `EffectRegistry`.
   - **Pitch compensation** — `bl_audio::PitchCompensator` (phase-vocoder
     skeleton, quality tiers) + tests; not yet wired into playback/mixdown.
-  - **Color/grading foundation** — `ColorGradeGraph` (DAG, topo sort, JSON) and
-    `ColorSpaceManager` (+ `ColorSettingsPanel`), both optional/standalone.
-  - **Tracking & stabilization foundation** — `MotionTracker` and
-    `StabilizationAnalyzer`/applier + tests; not yet in the render path.
+  - **Color grading** — `color.grade` effect backed by `ColorGradeGraph`
+    (brightness/contrast/gamma/saturation/temperature, tone-curve LUT, custom
+    effect nodes); runs in preview and export. `ColorSpaceManager`
+    (+ `ColorSettingsPanel`) remains optional/standalone.
+  - **Motion tracking** — `MotionTracker` region tracker +
+    `motionTrackToKeyframes`; Inspector writes `PosX`/`PosY` keyframes (one undo
+    step), and the compositor applies position/scale keyframes. Translation
+    only; `StabilizationAnalyzer` is still unit-test-only.
   - **Multi-cam model** — `MultiCamClip` angles/segments/`flatten`/JSON; the
     workflow itself is deferred to v3.0 (`PLAN_V3.0.md`).
-  - **Titles** — `TitleTemplate` built-ins + dialog picker, `SvgTitle` loader
-    and `TitleSpec` mapping.
+  - **Titles** — `TitleTemplate` catalog with a grouped picker, `SvgTitle`
+    loader and SVG rendering via Qt's runtime image plugin (text fallback), plus
+    SVG import in the Title Editor. Template animation is stored but not
+    evaluated (titles are baked stills).
   - **Auto-subtitles UI** — `File → Auto-Generate Subtitles…` dialog; the
     generator backend is a documented stub (no Whisper/VOSK yet). The feature
     is deferred to v3.0 (`PLAN_V3.0.md`).

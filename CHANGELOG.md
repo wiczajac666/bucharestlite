@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### v2.2 — grading, tracking, titles, SVG
+- **Color Grade effect.** New built-in `color.grade` (“Color Grade”) with
+  brightness, contrast, gamma, saturation and temperature `ParamSpec`s, so the
+  Inspector renders sliders automatically. It runs the `ColorGradeGraph` engine
+  in preview and export. `Correction` nodes now apply saturation/temperature,
+  `Curve` nodes apply a piecewise-linear tone LUT, and `Custom` nodes delegate
+  to a registered effect by id.
+- **Motion tracking → position keyframes.** The Inspector gains a **Motion
+  Tracking** group (region X/Y/W/H, frame count, Analyze, status). Analysis
+  decodes the clip's *source* frames through the preview decoder, runs the SSD
+  tracker, and writes `PosX`/`PosY` keyframes as one undo step. The compositor
+  now honours clip `PosX`/`PosY`/`Scale` keyframes before the effect chain, so
+  the correction is visible in preview and export. Translation only; no
+  rotation/scale estimation yet.
+- **Grouped title templates.** The Title Editor template picker lists the
+  catalog grouped by category with separators and `Category — Name` labels.
+  `animation` and `svgPath` now survive the dialog's `setSpec` → `spec()`
+  round-trip.
+- **SVG titles render.** `renderTitleImage` draws `spec.svgPath` through Qt's
+  runtime SVG image plugin (`QImageReader`), aspect-fit and centred under the
+  text. The Title Editor gains **Import SVG…** / **Clear SVG**; a missing or
+  invalid file falls back to a text-only title. No new link dependency.
+
 ### v2.0 foundation (in progress)
 - **Nested-sequence tabbed timeline.** The timeline dock now holds a closeable
   tab per open sub-sequence alongside the main sequence; `MainWindow` routes

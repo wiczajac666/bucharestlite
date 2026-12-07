@@ -1,5 +1,8 @@
 #pragma once
 
+#include <bl_core/time.hpp>
+#include <bl_timeline/keyframes.hpp>
+
 #include <cstdint>
 #include <vector>
 
@@ -52,5 +55,20 @@ private:
     TrackableRegion region_{};
     bool hasRegion_{false};
 };
+
+// A decoded sequence of source frames at a fixed size, used by the editor's
+// motion-tracking action. Frames are packed BGRA (width * height * 4 bytes).
+struct TrackFrameSequence {
+    std::vector<std::vector<uint8_t>> frames;
+    int width{0};
+    int height{0};
+};
+
+// Converts a tracker result into clip-relative position keyframes. Values are
+// the *correction* that keeps the tracked region where it started: when the
+// feature moves right by d, PosX becomes -d, so the compositor translates the
+// picture left and the region appears stationary. `fps` sets the sample time
+// of entry i to i / fps. An empty track returns an empty set.
+KeyframeTrackSet motionTrackToKeyframes(const MotionTrack& track, Rational fps);
 
 } // namespace bl

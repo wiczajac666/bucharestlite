@@ -502,6 +502,37 @@ bool ClipEditController::setKeyframe(int flatTrack, const ClipId& id,
     return true;
 }
 
+bool ClipEditController::setKeyframes(
+    int flatTrack, const ClipId& id,
+    std::optional<KeyframeTrackSet> keyframes) {
+    if (!valid()) return false;
+    const Sequence& seq = timeline_->sequence();
+    const Clip* clip = findClip(seq, flatTrack, id);
+    if (!clip) return false;
+    if (clip->keyframes == keyframes) return false;
+
+    const bool video = isVideoTrack(seq, flatTrack);
+    const size_t idx = static_cast<size_t>(kindIndex(seq, flatTrack));
+    const std::optional<KeyframeTrackSet> previous = clip->keyframes;
+    undoStack_->push(std::make_unique<FunctionCommand>(
+        "Set motion track",
+        [this, video, idx, id, keyframes] {
+            if (video) {
+                timeline_->setClipKeyframesInVideoTrack(idx, id, keyframes);
+            } else {
+                timeline_->setClipKeyframesInAudioTrack(idx, id, keyframes);
+            }
+        },
+        [this, video, idx, id, previous] {
+            if (video) {
+                timeline_->setClipKeyframesInVideoTrack(idx, id, previous);
+            } else {
+                timeline_->setClipKeyframesInAudioTrack(idx, id, previous);
+            }
+        }));
+    return true;
+}
+
 bool ClipEditController::removeKeyframe(int flatTrack, const ClipId& id,
                                         KeyChannel channel, Time t) {
     if (!valid()) return false;

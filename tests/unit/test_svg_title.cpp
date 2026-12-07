@@ -63,6 +63,19 @@ TEST(SvgTitle, SvgToTitleSpecIsTextEmptyCentered) {
     EXPECT_DOUBLE_EQ(spec.anchorY, 0.5);
 }
 
+TEST(SvgTitle, SvgToTitleSpecRecordsPath) {
+    SvgTitle svg;
+    svg.svgContent = "<svg width=\"10\" height=\"10\"></svg>";
+    svg.width = 10;
+    svg.height = 10;
+
+    const TitleSpec spec =
+        svgToTitleSpec(svg, "/tmp/logo.svg", 1920.0, 1080.0);
+    EXPECT_EQ(spec.svgPath, "/tmp/logo.svg");
+    EXPECT_TRUE(spec.text.empty());
+    EXPECT_TRUE(spec.animation.empty());
+}
+
 TEST(TitleSpec, SvgPathFieldRoundTrips) {
     TitleSpec spec;
     spec.svgPath = "/tmp/foo.svg";

@@ -66,6 +66,40 @@ TEST(MotionTracker, EmptyFramesReturnsEmpty) {
     EXPECT_TRUE(track.points.empty());
 }
 
+TEST(MotionTrackKeyframes, CorrectionKeepsFirstSampleFixed) {
+    bl::MotionTrack track;
+    track.points = {{10.0, 20.0, 1.0}, {13.0, 22.0, 1.0}, {7.0, 18.0, 1.0}};
+
+    const bl::KeyframeTrackSet keys =
+        bl::motionTrackToKeyframes(track, bl::Rational{24, 1});
+    const bl::KeyframeTrack* x = keys.track(bl::KeyChannel::PosX);
+    const bl::KeyframeTrack* y = keys.track(bl::KeyChannel::PosY);
+    ASSERT_NE(x, nullptr);
+    ASSERT_NE(y, nullptr);
+    ASSERT_EQ(x->size(), 3u);
+    ASSERT_EQ(y->size(), 3u);
+
+    // First sample is the anchor: no correction.
+    EXPECT_DOUBLE_EQ(x->samples()[0].value, 0.0);
+    EXPECT_DOUBLE_EQ(y->samples()[0].value, 0.0);
+    // Feature moved +3 in x: correction is -3 so it returns to the anchor.
+    EXPECT_DOUBLE_EQ(x->samples()[1].value, -3.0);
+    EXPECT_DOUBLE_EQ(y->samples()[1].value, -2.0);
+    EXPECT_DOUBLE_EQ(x->samples()[2].value, 3.0);
+
+    // Samples step by 1/fps.
+    EXPECT_EQ(x->samples()[0].t, bl::Time::fromFrame(0, bl::Rational{24, 1}));
+    EXPECT_EQ(x->samples()[1].t, bl::Time::fromFrame(1, bl::Rational{24, 1}));
+    EXPECT_EQ(x->samples()[2].t, bl::Time::fromFrame(2, bl::Rational{24, 1}));
+}
+
+TEST(MotionTrackKeyframes, EmptyTrackGivesEmptySet) {
+    bl::MotionTrack track;
+    const bl::KeyframeTrackSet keys =
+        bl::motionTrackToKeyframes(track, bl::Rational{24, 1});
+    EXPECT_TRUE(keys.empty());
+}
+
 TEST(MotionTracker, BGRAFrames) {
     const int w = 32, h = 32;
     auto makeFrame = [&](int sx) {
