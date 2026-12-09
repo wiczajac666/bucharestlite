@@ -53,13 +53,25 @@ std::string executableDirectory() {
     if (len == 0 || len >= MAX_PATH) {
         return {};
     }
-    for (DWORD i = len; i > 0; --i) {
-        if (buf[i - 1] == L'\\' || buf[i - 1] == L'/') {
-            std::wstring dir(buf, i - 1);
-            return std::string(dir.begin(), dir.end());
-        }
+    std::wstring dir(buf, len);
+    const std::wstring::size_type slash = dir.find_last_of(L"\\/");
+    if (slash == std::wstring::npos) {
+        return {};
     }
-    return {};
+    dir.erase(slash);
+    // Convert to UTF-8 rather than narrowing each wchar_t to a char: the old
+    // std::string(dir.begin(), dir.end()) mangled any non-ASCII install path
+    // (and MSVC reports the narrowing as C4244, an error under /WX).
+    const int size = static_cast<int>(dir.size());
+    const int need = WideCharToMultiByte(CP_UTF8, 0, dir.data(), size, nullptr,
+                                         0, nullptr, nullptr);
+    if (need <= 0) {
+        return {};
+    }
+    std::string out(static_cast<std::string::size_type>(need), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, dir.data(), size, out.data(), need, nullptr,
+                        nullptr);
+    return out;
 #else
     return {};
 #endif
