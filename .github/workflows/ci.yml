@@ -181,7 +181,21 @@ jobs:
 
       # The windows test preset already sets QT_QPA_PLATFORM=offscreen.
       - name: Test
-        run: ctest --preset windows-release
+        shell: pwsh
+        run: |
+          ctest --preset windows-release 2>&1 |
+            Tee-Object -FilePath "$env:RUNNER_TEMP\test.log"
+          exit $LASTEXITCODE
+
+      - name: Surface test failures
+        if: failure()
+        shell: pwsh
+        run: |
+          $log = "$env:RUNNER_TEMP\test.log"
+          if (-not (Test-Path $log)) { exit 0 }
+          Select-String -Path $log -Pattern '\*\*\*Failed|\*\*\*Exception' |
+            Select-Object -First 20 |
+            ForEach-Object { Write-Host "::error::$($_.Line.Trim())" }
 
   windows-package:
     # Produces the real NSIS installer + portable zip via
