@@ -155,7 +155,10 @@ jobs:
       - name: Build
         shell: pwsh
         run: |
-          cmake --build --preset windows-release --parallel 2>&1 |
+          # -k 0 (keep going) so one run reports every failing translation unit
+          # rather than just the first; the annotations below only carry 10
+          # errors, so a partial pass would cost an extra CI round-trip.
+          cmake --build --preset windows-release --parallel -- -k 0 2>&1 |
             Tee-Object -FilePath "$env:RUNNER_TEMP\build.log"
           exit $LASTEXITCODE
 
@@ -167,8 +170,8 @@ jobs:
         run: |
           $log = "$env:RUNNER_TEMP\build.log"
           if (-not (Test-Path $log)) { exit 0 }
-          Select-String -Path $log -Pattern 'error [A-Z]+[0-9]+:' |
-            Select-Object -First 25 |
+          Select-String -Path $log -Pattern 'error [A-Z]+[0-9]+:|warning C[0-9]+:' |
+            Select-Object -First 9 |
             ForEach-Object { Write-Host "::error::$($_.Line.Trim())" }
 
       # The windows test preset already sets QT_QPA_PLATFORM=offscreen.
