@@ -1,5 +1,5 @@
 Name:           bucharest-lite
-Version:        1.10.0
+Version:        1.11.0
 Release:        1%{?dist}
 Summary:        Bucharest Lite - open-source non-linear video editor (NLE)
 
@@ -66,6 +66,15 @@ gtk-update-icon-cache %{_datadir}/icons/hicolor &> /dev/null || :
 %doc README.md FEATURES.md CHANGELOG.md PROJECT_STATUS.md
 
 %changelog
+* Thu Nov 26 2026 Wictoria Zajac <wiczajac666@github.com> - 1.11.0-1
+- Release 1.11.0: editing & timeline roadmap (Phases 1-5): loop playback,
+  remove space, ripple trim to playhead, centered playhead, numeric duration,
+  track height resize/collapse, razor/slide/expand-to-fill-gaps, active track
+  routing, insert/overwrite at zone, filmstrips, clip labels and markers,
+  timeline navigation aids, speed-editing UX and preview render cache.
+- Also includes the v2 plugin host (frei0r, OpenFX, LADSPA), nested sequences,
+  colour grading, motion tracking, grouped title templates and SVG titles.
+
 * Sat Nov 07 2026 Wictoria Zajac <wiczajac666@github.com> - 1.10.0-1
 - Release 1.10.0: Linux audio output via ALSA (runtime-loaded, BL_AUDIO_DEVICE,
   null fallback) and a corrected interleaving WinMM sink; persistent preview
