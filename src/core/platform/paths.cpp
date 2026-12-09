@@ -90,6 +90,13 @@ std::vector<std::string> pluginRootDirectories() {
     // arch-dependent files and simply wrong under /app.
 #ifdef BL_SYSTEM_PLUGIN_DIR
     roots.push_back(BL_SYSTEM_PLUGIN_DIR);
+    // AppImages mount their AppDir at a runtime path exported as APPDIR.
+    // Mirror the compile-time layout inside the bundle so the codec plugins
+    // shipped with the AppImage are discovered.
+    const char* appdir = std::getenv("APPDIR");
+    if (appdir && *appdir) {
+        roots.push_back(std::string(appdir) + BL_SYSTEM_PLUGIN_DIR);
+    }
 #else
     // Only reachable in a build that bypassed the top-level CMakeLists.txt.
     roots.push_back("/usr/lib/bucharest-lite/plugins");
