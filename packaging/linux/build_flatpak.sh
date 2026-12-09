@@ -78,8 +78,9 @@ flatpak build-export "$REPO_DIR" "$BUILD_DIR" main
 flatpak build-bundle "$REPO_DIR" "$BUNDLE" "$APP_ID" main
 
 flatpak install --user -y "$BUNDLE" >/dev/null
-timeout 6 flatpak run --user --env=QT_QPA_PLATFORM=offscreen "$APP_ID"
-rc=$?
+# `set -e` would abort on the expected 124 timeout, so capture the status.
+rc=0
+timeout 6 flatpak run --user --env=QT_QPA_PLATFORM=offscreen "$APP_ID" || rc=$?
 [ "$rc" -eq 124 ] && log "Smoke OK: app ran until timeout (healthy event loop)" \
                  || { log "Smoke FAILED with exit $rc"; exit 1; }
 
