@@ -61,7 +61,12 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          cmake --build --preset linux-release --parallel 2>&1 | tee "$RUNNER_TEMP/build.log"
+          # Pass an explicit job count: with the Unix Makefiles generator a bare
+          # `--parallel` becomes `make -j` with *no* limit, which forks a
+          # compiler per TU and gets the job OOM-killed (exit 143) on a 4-core
+          # runner now that the tree has ~200 translation units.
+          cmake --build --preset linux-release --parallel "$(nproc)" 2>&1 |
+            tee "$RUNNER_TEMP/build.log"
 
       # Workflow logs are only downloadable by users with push access, so a
       # contributor (or a bot without credentials) otherwise sees nothing but
