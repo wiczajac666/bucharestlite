@@ -59,13 +59,39 @@ jobs:
         run: cmake --preset linux-release
 
       - name: Build
-        run: cmake --build --preset linux-release --parallel
+        run: |
+          set -o pipefail
+          cmake --build --preset linux-release --parallel 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      # Workflow logs are only downloadable by users with push access, so a
+      # contributor (or a bot without credentials) otherwise sees nothing but
+      # "exit code 1". Annotations are readable anonymously, so echo the first
+      # diagnostics here.
+      - name: Surface build errors
+        if: failure()
+        run: |
+          log="$RUNNER_TEMP/build.log"
+          [ -f "$log" ] || exit 0
+          grep -E '(^|[ :])error:|Error [0-9]+$' "$log" | head -25 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
 
       # UI tests run headless; the offscreen platform plugin ships with qtbase.
       - name: Test
         env:
           QT_QPA_PLATFORM: offscreen
-        run: ctest --preset linux-release
+        run: |
+          set -o pipefail
+          ctest --preset linux-release --output-on-failure 2>&1 | tee "$RUNNER_TEMP/test.log"
+
+      - name: Surface test failures
+        if: failure()
+        run: |
+          log="$RUNNER_TEMP/test.log"
+          [ -f "$log" ] || exit 0
+          grep -E 'Failed|\*\*\*Failed|Subprocess aborted|Exception' "$log" | head -20 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
 
   windows:
     # MSVC is the toolchain the Windows release is built and verified with, so
@@ -127,7 +153,23 @@ jobs:
         run: cmake --preset windows-release
 
       - name: Build
-        run: cmake --build --preset windows-release --parallel
+        shell: pwsh
+        run: |
+          cmake --build --preset windows-release --parallel 2>&1 |
+            Tee-Object -FilePath "$env:RUNNER_TEMP\build.log"
+          exit $LASTEXITCODE
+
+      # Same reason as the Linux job: MSVC diagnostics are otherwise invisible
+      # to anyone without push access. Annotations are public.
+      - name: Surface build errors
+        if: failure()
+        shell: pwsh
+        run: |
+          $log = "$env:RUNNER_TEMP\build.log"
+          if (-not (Test-Path $log)) { exit 0 }
+          Select-String -Path $log -Pattern 'error [A-Z]+[0-9]+:' |
+            Select-Object -First 25 |
+            ForEach-Object { Write-Host "::error::$($_.Line.Trim())" }
 
       # The windows test preset already sets QT_QPA_PLATFORM=offscreen.
       - name: Test
@@ -196,7 +238,20 @@ jobs:
         # -Preset is passed explicitly so the "Verify version numbering" step
         # below, which looks the built exe up under this preset's build dir,
         # cannot drift from what was actually built.
-        run: ./packaging/windows/build_installer.ps1 -Preset windows-release
+        run: |
+          ./packaging/windows/build_installer.ps1 -Preset windows-release *>&1 |
+            Tee-Object -FilePath "$env:RUNNER_TEMP\build.log"
+          exit $LASTEXITCODE
+
+      - name: Surface build errors
+        if: failure()
+        shell: pwsh
+        run: |
+          $log = "$env:RUNNER_TEMP\build.log"
+          if (-not (Test-Path $log)) { exit 0 }
+          Select-String -Path $log -Pattern 'error [A-Z]+[0-9]+:|Failed test|FAILED ' |
+            Select-Object -First 25 |
+            ForEach-Object { Write-Host "::error::$($_.Line.Trim())" }
 
       # This is the guard that would have caught the 1.7.38 release shipping an
       # exe whose VS_FIXEDFILEINFO still read 1.0.1.0.
