@@ -336,19 +336,22 @@ void ColorGradeGraph::applyFrame(std::vector<uint8_t>& data, uint32_t w, uint32_
 
 void ColorNode::apply(std::vector<uint8_t>& data, uint32_t w, uint32_t h,
                       uint32_t linesize, const nlohmann::json& nodeParams) const {
-    nlohmann::json params = nodeParams;
-    if (!params.is_object() || params.empty()) {
-        params = this->params;
+    // Named "effective" rather than "params": an inner declaration called
+    // "params" hides the ColorNode member of the same name (MSVC C4458, an
+    // error under /WX).
+    nlohmann::json effective = nodeParams;
+    if (!effective.is_object() || effective.empty()) {
+        effective = this->params;
     }
     switch (type) {
         case ColorNodeType::Correction:
-            applyCorrection(data, w, h, linesize, params);
+            applyCorrection(data, w, h, linesize, effective);
             break;
         case ColorNodeType::Curve:
-            applyCurve(data, w, h, linesize, params);
+            applyCurve(data, w, h, linesize, effective);
             break;
         case ColorNodeType::Custom:
-            applyCustom(data, w, h, linesize, params);
+            applyCustom(data, w, h, linesize, effective);
             break;
         case ColorNodeType::Source:
         case ColorNodeType::Output:
