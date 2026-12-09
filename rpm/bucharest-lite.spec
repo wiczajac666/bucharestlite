@@ -17,6 +17,11 @@ BuildRequires:  json-devel
 BuildRequires:  desktop-file-utils
 BuildRequires:  appstream
 
+# SVG titles are rasterised by Qt's image-format plugin (libqsvg.so) at
+# runtime, so no binary links libQt6Svg and the automatic ELF Requires cannot
+# pick it up. qt6-qtsvg ships both the library and the plugin.
+Requires:       qt6-qtsvg
+
 %description
 Bucharest Lite is an open-source (GPL-3.0-or-later) cross-platform non-linear
 video editor (NLE) built on Qt6/C++17 with FFmpeg for media IO and GPU-accelerated

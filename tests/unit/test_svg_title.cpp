@@ -11,7 +11,9 @@ namespace bl {
 namespace {
 
 std::string tempPath(const std::string& name) {
-    return "/tmp/opencode/" + name;
+    // testing::TempDir() honours TMPDIR / %TEMP%; a hardcoded /tmp/opencode
+    // only ever existed on the machine the test was written on.
+    return ::testing::TempDir() + name;
 }
 
 void writeFile(const std::string& path, const std::string& content) {
@@ -40,7 +42,7 @@ TEST(SvgTitle, LoadParsesViewBoxWhenNoDimensions) {
 }
 
 TEST(SvgTitle, LoadThrowsOnMissingFile) {
-    EXPECT_THROW(loadSvgTitle("/tmp/opencode/does_not_exist_xyz.svg"),
+    EXPECT_THROW(loadSvgTitle(tempPath("does_not_exist_xyz.svg")),
                  std::exception);
 }
 

@@ -27,7 +27,11 @@ Homepage: https://github.com/wiczajac666/bucharestlite
 
 Package: bucharest-lite
 Architecture: any
-Depends: ${shlibs:Depends}, ${misc:Depends}
+# qt6-svg-plugins is a runtime-only dependency: SVG titles are rasterised by
+# Qt's image-format plugin (libqsvg.so), so nothing links libQt6Svg and
+# ${shlibs:Depends} cannot infer it. Without it, importing an SVG title
+# silently renders nothing.
+Depends: ${shlibs:Depends}, ${misc:Depends}, qt6-svg-plugins
 Description: Bucharest Lite - open-source non-linear video editor (NLE)
  A GPL-3.0 licensed NLE built on Qt6/C++17 with FFmpeg for media IO.
  Features include multi-track timeline, codec plugins (h264, vp9, av1, theora,

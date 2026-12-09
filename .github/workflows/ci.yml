@@ -30,9 +30,13 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
+          # qt6-svg-plugins is runtime-only: SVG titles are rasterised through
+          # Qt's image-format plugin, so no binary links libQt6Svg and the
+          # TitleRenderer/SvgTitle tests need the plugin present to run.
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake pkg-config \
             qt6-base-dev libgl1-mesa-dev libxkbcommon-dev \
+            qt6-svg-plugins \
             ffmpeg \
             libavformat-dev libavcodec-dev libavutil-dev \
             libswscale-dev libswresample-dev
