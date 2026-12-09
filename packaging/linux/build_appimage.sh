@@ -23,7 +23,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 BUILD_DIR="${BL_BUILD_DIR:-$ROOT/build/linux-release}"
 OUT_DIR="${BL_OUT_DIR:-$ROOT}"
-VERSION="${BL_VERSION:-1.11.0}"
+# Derive the version from the single source of truth (the project() call) so
+# this script cannot drift; BL_VERSION overrides for ad-hoc builds.
+DEFAULT_VERSION="$(sed -n 's/^[[:space:]]*VERSION[[:space:]]\{1,\}\([0-9][0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt" | head -1)"
+VERSION="${BL_VERSION:-${DEFAULT_VERSION:-0.0.0}}"
 ARCH="${ARCH:-x86_64}"
 
 EXE="$BUILD_DIR/src/ui/bucharest-lite"
@@ -51,12 +54,24 @@ for kind in video audio; do
     cp "$PLUGINS/$kind"/*.so "$APPDIR/usr/lib/bucharest-lite/plugins/$kind/"
 done
 install -Dm644 "$DESKTOP" "$APPDIR/usr/share/applications/bucharest-lite.desktop"
-install -Dm644 "$ICON" \
-    "$APPDIR/usr/share/icons/hicolor/scalable/apps/bucharest-lite.svg"
+# Ship the full hicolor set (not just the SVG) and a top-level PNG: appimagetool
+# derives the bundle's .DirIcon from a root-level png, and without one it warns
+# that .DirIcon is missing.
+mkdir -p "$APPDIR/usr/share/icons"
+cp -r "$ROOT/resources/icons/hicolor" "$APPDIR/usr/share/icons/"
+install -Dm644 "$ROOT/resources/icons/hicolor/256x256/apps/bucharest-lite.png" \
+    "$APPDIR/bucharest-lite.png"
 
 log "linuxdeploy (deps + Qt plugins)"
 # The Qt plugin needs a qmake to extract the plugin set from; Debian/Ubuntu
 # ship it as qmake6, which the plugin probes for.
+#
+# linuxdeploy-plugin-qt bundles xcb (and wayland) but treats the headless
+# platform plugins as test-only. Ship offscreen+minimal anyway: they are what
+# lets the bundle be smoke-tested without an X server, and what a user on a
+# headless box gets when Qt falls back. The value is a ;-separated list of
+# *file names* inside the platform plugin directory.
+export EXTRA_PLATFORM_PLUGINS="${EXTRA_PLATFORM_PLUGINS:-libqoffscreen.so;libqminimal.so}"
 ARCH="$ARCH" linuxdeploy \
     --appdir "$APPDIR" \
     --executable "$APPDIR/usr/bin/bucharest-lite" \
