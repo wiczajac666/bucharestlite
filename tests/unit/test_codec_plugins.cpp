@@ -269,9 +269,9 @@ void makeAudioBuffer(std::vector<float>* buf, int channels, int samples,
     buf->resize(static_cast<size_t>(channels) * samples);
     for (int c = 0; c < channels; ++c) {
         for (int s = 0; s < samples; ++s) {
-            (*buf)[static_cast<size_t>(c) * samples + s] =
+            (*buf)[static_cast<size_t>(c) * samples + s] = static_cast<float>(
                 0.3f * std::sin(2.0 * 3.141592653589793 *
-                                (440.0 * (start + s) / 48000.0));
+                                (440.0 * (start + s) / 48000.0)));
         }
     }
 }

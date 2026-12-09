@@ -14,12 +14,6 @@ constexpr int kBlockSize = 16;
 constexpr int kSearchRadius = 8;
 constexpr int kSmoothWindow = 5;  // half-width-ish: total window = 2*w+1
 
-// Clamp helper.
-inline int clampInt(int v, int lo, int hi) {
-    if (v < lo) return lo;
-    if (v > hi) return hi;
-    return v;
-}
 
 // Sum of absolute differences between two blocks. Returns large value if out of bounds.
 double blockSad(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b,

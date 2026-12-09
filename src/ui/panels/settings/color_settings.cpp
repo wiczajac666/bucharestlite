@@ -214,16 +214,18 @@ bool ColorSettingsPanel::loadOcio(const std::string& path) {
 
 void ColorSettingsPanel::onWorkingSpaceChanged(int index) {
     if (!manager_ || !workingCombo_) return;
-    QVariant data = workingCombo_->itemData(index);
-    if (!data.isValid()) return;
-    manager_->setWorkingSpace(static_cast<bl::ColorSpace>(data.toInt()));
+    // Not named "data": QWidget has a protected `data` member, and a local of
+    // that name is C4458 under MSVC (/W4 /WX).
+    QVariant item = workingCombo_->itemData(index);
+    if (!item.isValid()) return;
+    manager_->setWorkingSpace(static_cast<bl::ColorSpace>(item.toInt()));
 }
 
 void ColorSettingsPanel::onDisplaySpaceChanged(int index) {
     if (!manager_ || !displayCombo_) return;
-    QVariant data = displayCombo_->itemData(index);
-    if (!data.isValid()) return;
-    manager_->setDisplaySpace(static_cast<bl::ColorSpace>(data.toInt()));
+    QVariant item = displayCombo_->itemData(index);
+    if (!item.isValid()) return;
+    manager_->setDisplaySpace(static_cast<bl::ColorSpace>(item.toInt()));
 }
 
 QString ColorSettingsPanel::configName() const {

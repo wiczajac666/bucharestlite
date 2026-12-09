@@ -27,7 +27,7 @@ static AudioBuffer makeSine(uint32_t frames, uint32_t channels, float amplitude 
     AudioBuffer buf;
     buf.resize(frames, channels);
     for (uint32_t i = 0; i < frames; ++i) {
-        float sample = amplitude * std::sin(2.0f * M_PI * 440.0f * i / 48000.0f);
+        float sample = static_cast<float>(amplitude * std::sin(2.0f * M_PI * 440.0f * i / 48000.0f));
         for (uint32_t c = 0; c < channels; ++c) {
             buf.channelData(c)[i] = sample;
         }

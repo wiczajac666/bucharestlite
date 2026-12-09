@@ -107,8 +107,8 @@ TEST(PitchCompensator, IdentityPassesThrough) {
     const size_t n = 256;
     std::vector<float> in(n), out(n, -999.0f);
     for (size_t i = 0; i < n; ++i) {
-        in[i] = std::sin(2.0 * 3.141592653589793 * 5.0 *
-                         static_cast<double>(i) / 48000.0);
+        in[i] = static_cast<float>(std::sin(2.0 * 3.141592653589793 * 5.0 *
+                                            static_cast<double>(i) / 48000.0));
     }
     pc.process(in.data(), n, 1, out.data());
     for (size_t i = 0; i < n; ++i) {
@@ -123,7 +123,7 @@ TEST(PitchCompensator, SpeedChangeKeepsFrameCountStereo) {
     const int channels = 2;
     std::vector<float> in(frames * channels, 0.0f), out(frames * channels, 0.0f);
     for (size_t i = 0; i < frames * channels; ++i) {
-        in[i] = std::sin(0.1 * static_cast<double>(i));
+        in[i] = static_cast<float>(std::sin(0.1 * static_cast<double>(i)));
     }
     pc.process(in.data(), frames, channels, out.data());
     // Frame count is implicit in output buffer size; ensure finite values.
@@ -135,7 +135,7 @@ TEST(PitchCompensator, SpeedChangeKeepsFrameCountStereo) {
 TEST(PitchCompensator, ResetRestoresState) {
     const size_t n = 128;
     std::vector<float> in(n, 0.0f);
-    for (size_t i = 0; i < n; ++i) in[i] = std::sin(0.05 * static_cast<double>(i));
+    for (size_t i = 0; i < n; ++i) in[i] = static_cast<float>(std::sin(0.05 * static_cast<double>(i)));
 
     PitchCompensator a;
     a.setSpeed(1.5);
