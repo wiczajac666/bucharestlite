@@ -198,6 +198,10 @@ jobs:
     name: Windows package (installer + portable zip)
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
+    # Needed by the "Publish Windows assets to the release" step; the default
+    # token for a push is read-only.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -327,3 +331,23 @@ jobs:
             packaging/windows/*-windows-x64-portable.zip
           if-no-files-found: error
           retention-days: 30
+
+      # Artifacts need an authenticated download; a release asset does not.
+      # Publishing from CI also means a tag produces a downloadable installer
+      # without anyone having to hold a personal token. Skipped for the
+      # throwaway -ci / v0.0.0 diagnostic tags.
+      - name: Publish Windows assets to the release
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --repo $env:GITHUB_REPOSITORY `
+              --title "$tag" --generate-notes
+          }
+          gh release upload $tag --repo $env:GITHUB_REPOSITORY --clobber `
+            (Get-ChildItem 'packaging\windows\*-windows-x64-setup.exe') `
+            (Get-ChildItem 'packaging\windows\*-windows-x64-portable.zip')
